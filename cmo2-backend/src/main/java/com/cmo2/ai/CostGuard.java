@@ -25,7 +25,11 @@ public class CostGuard {
         this.tokenAccountant = tokenAccountant;
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Refuses a call when the agency's monthly budget is spent. The refusal doesn't mark the caller's
+     * transaction for rollback, so a caller can catch it (e.g. a failed translation keeps its English draft).
+     */
+    @Transactional(readOnly = true, noRollbackFor = ApiException.class)
     public void assertWithinBudget() {
         Long tenantId = TenantContext.requireTenantId();
         Tenant tenant = tenantRepository.findById(tenantId)

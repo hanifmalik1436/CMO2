@@ -5,10 +5,11 @@ import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
 import RequireRole from '../../app/guards/RequireRole'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
-import { assetBody, currentUsage, generateAsset, listAssets } from './assetsApi'
+import { assetBody, currentUsage, generateAsset, listAssets, translateAsset } from './assetsApi'
 import type { AiUsage, Asset, AssetTypeKey, Company, GenerateResult } from '../../lib/types'
 
 const TYPES: { key: AssetTypeKey; label: string }[] = [
+  { key: 'EMAIL', label: 'Email' },
   { key: 'EMAIL_SEQUENCE', label: 'Email Sequence' },
   { key: 'EBOOK', label: 'eBook' },
   { key: 'BLOG_POST', label: 'Blog Post' },
@@ -58,7 +59,24 @@ export default function AssetGeneratorPage() {
     onError: (err) => setError(apiErrorMessage(err, 'Generation failed')),
   })
 
+  const translate = useMutation({
+    mutationFn: (assetId: number) => translateAsset(assetId),
+    onSuccess: (spanish) => {
+      setResult((r) => (r && r.english.id === spanish.parentAssetId ? { ...r, spanish, translationError: null } : r))
+      qc.invalidateQueries({ queryKey: ['assets', companyId] })
+      qc.invalidateQueries({ queryKey: ['usage', 'current'] })
+    },
+  })
+
+  // English drafts whose Spanish copy is missing (its translation failed): offered for translation.
+  const untranslated = useMemo(() => {
+    const translated = new Set((assets ?? []).filter((a) => a.language === 'ES' && a.parentAssetId != null).map((a) => a.parentAssetId))
+    return new Set((assets ?? []).filter((a) => a.language === 'EN' && a.parentAssetId == null
+      && a.status !== 'REJECTED' && !translated.has(a.id)).map((a) => a.id))
+  }, [assets])
+
   const shown = result ? (lang === 'EN' ? result.english : result.spanish) : null
+  const spanishMissing = result != null && result.spanish == null
   const usedPct = usage && usage.tokenCeiling > 0 ? Math.min(100, (usage.tokensUsed / usage.tokenCeiling) * 100) : 0
 
   return (
@@ -142,7 +160,29 @@ export default function AssetGeneratorPage() {
               <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</div>
             )}
 
-            {shown ? (
+            {spanishMissing && (
+              <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+                <p>
+                  The English draft is saved, but the Spanish translation failed
+                  {result?.translationError ? `: ${result.translationError}` : '.'}
+                </p>
+                <RequireRole allow={['OWNER', 'ADMIN', 'STRATEGIST']}>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <button className="btn-ghost h-8 px-3 py-0 text-xs" disabled={translate.isPending}
+                            onClick={() => translate.mutate(result!.english.id)}>
+                      {translate.isPending ? 'Translating…' : 'Translate to Spanish'}
+                    </button>
+                    {translate.isError && <span className="text-xs text-red-300">{apiErrorMessage(translate.error, 'Translation failed')}</span>}
+                  </div>
+                </RequireRole>
+              </div>
+            )}
+
+            {result && lang === 'ES' && !result.spanish ? (
+              <GlassCard>
+                <div className="py-12 text-center text-sm text-gray-400">No Spanish copy yet: translate it with the button above.</div>
+              </GlassCard>
+            ) : shown ? (
               <GlassCard>
                 <div className="mb-3 flex items-center justify-between">
                   <div>
@@ -184,14 +224,27 @@ export default function AssetGeneratorPage() {
 
             <GlassCard>
               <h2 className="mb-3 text-sm font-semibold text-white">Asset library</h2>
+              {translate.isError && !spanishMissing && (
+                <p role="alert" className="mb-2 text-xs text-red-300">{apiErrorMessage(translate.error, 'Translation failed')}</p>
+              )}
               {!assets || assets.length === 0 ? (
                 <p className="text-sm text-gray-400">No assets yet.</p>
               ) : (
                 <div className="divide-y divide-white/5">
                   {assets.map((a) => (
-                    <div key={a.id} className="flex items-center justify-between py-2 text-sm">
+                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                       <span className="text-gray-200">{a.title}</span>
-                      <span className="text-xs text-gray-500">{a.language} · {a.type} · {a.status}</span>
+                      <span className="flex items-center gap-3 text-xs text-gray-500">
+                        {untranslated.has(a.id) && (
+                          <RequireRole allow={['OWNER', 'ADMIN', 'STRATEGIST']}>
+                            <button className="text-brand-glow underline disabled:opacity-50" disabled={translate.isPending}
+                                    onClick={() => translate.mutate(a.id)}>
+                              No Spanish copy · translate
+                            </button>
+                          </RequireRole>
+                        )}
+                        {a.language} · {a.type} · {a.status}
+                      </span>
                     </div>
                   ))}
                 </div>

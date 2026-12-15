@@ -69,7 +69,17 @@ Write the results into the table below before any email code is written.
 | 5. Agency-minted token | | |
 | 6. Custom values in workflow email | | |
 
-**Decision:** _pending_
+**Decision (10 December 2026):** GHL's published OpenAPI (`apps/emails.json`) still has no
+create- or schedule-campaign endpoint, so CMO² uses what is documented:
+- **Email templates:** `POST /emails/builder` + `POST /emails/builder/data`. Nobody receives a
+  template; the owner can send it as a GHL campaign or workflow.
+- **One Conversations email per contact:** `POST /conversations/messages` (`type: Email`,
+  `scheduledTimestamp`), with a cancel through `DELETE /conversations/messages/{id}/schedule`.
+  It is sent to the contacts with an owner-chosen tag, at most 500 at once, skipping do-not-email
+  contacts. It is `CLIENT_FACING` (needs `asset:{id}`) and is never retried.
+- **eBook files:** `POST /medias/upload-file`, linked and attached in the email.
+
+Steps 2–6 above still need the sandbox to confirm the live response shapes.
 
 ## Sources
 

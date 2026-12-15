@@ -2,6 +2,7 @@ package com.cmo2.integrations.gohighlevel.capability;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -18,6 +19,12 @@ public sealed interface GhlAction {
     int MAX_MEDIA = 10;
     int MAX_TAGS = 20;
     int MAX_TAG_LENGTH = 100;
+    int MAX_SUBJECT = 150;
+    int MAX_HTML = 500_000;
+    int MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+    int MAX_CONTACT_PAGES = 50;
+    /** What may go to the media library: eBooks, images (logos, blog covers) and landing pages. */
+    java.util.Set<String> MEDIA_TYPES = java.util.Set.of("application/pdf", "image/png", "image/jpeg", "image/webp");
 
     record ReadLocation() implements GhlAction {
         public GhlCapability capability() { return GhlCapability.READ_LOCATION; }
@@ -92,6 +99,160 @@ public sealed interface GhlAction {
         public GhlCapability capability() { return GhlCapability.CREATE_SOCIAL_POST; }
     }
 
+    record ListTags() implements GhlAction {
+        public GhlCapability capability() { return GhlCapability.LIST_TAGS; }
+    }
+
+    /**
+     * Reads the sub-account's contacts, a page of 100 at a time, up to {@code maxPages} pages; with
+     * {@code query} (such as an email address) GHL's own search narrows them first.
+     */
+    record ListContacts(String query, int maxPages) implements GhlAction {
+        public ListContacts {
+            if (query != null && query.length() > 320) throw new IllegalArgumentException("query is too long");
+            if (maxPages < 1 || maxPages > MAX_CONTACT_PAGES) {
+                throw new IllegalArgumentException("maxPages must be 1-" + MAX_CONTACT_PAGES);
+            }
+        }
+        public GhlCapability capability() { return GhlCapability.LIST_CONTACTS; }
+    }
+
+    /** A PDF or image put in the sub-account's media library (GHL refuses .html files: INVALID_FILE_TYPE). */
+    record UploadMedia(String fileName, String mimeType, byte[] bytes) implements GhlAction {
+        public UploadMedia {
+            if (fileName == null || fileName.isBlank() || fileName.length() > 255) {
+                throw new IllegalArgumentException("a file name of 1-255 characters is required");
+            }
+            if (!MEDIA_TYPES.contains(mimeType)) throw new IllegalArgumentException("only PDF, PNG, JPEG and WebP files");
+            if (bytes == null || bytes.length == 0) throw new IllegalArgumentException("the file is empty");
+            if (bytes.length > MAX_MEDIA_BYTES) throw new IllegalArgumentException("the file is larger than 10 MB");
+        }
+        public GhlCapability capability() { return GhlCapability.UPLOAD_MEDIA; }
+    }
+
+    /** Creates an HTML email template, or replaces the HTML of {@code templateId} when it is given. */
+    record SaveEmailTemplate(String templateId, String name, String html, String previewText, String userId)
+            implements GhlAction {
+        public SaveEmailTemplate {
+            if (templateId != null) requireId(templateId, "templateId");
+            if (name == null || name.isBlank() || name.length() > 200) {
+                throw new IllegalArgumentException("a template name of 1-200 characters is required");
+            }
+            requireHtml(html);
+            if (previewText != null && previewText.length() > 300) throw new IllegalArgumentException("preview text is too long");
+            requireId(userId, "userId");
+        }
+        public GhlCapability capability() { return GhlCapability.SAVE_EMAIL_TEMPLATE; }
+    }
+
+    /**
+     * One email to one contact: sent now when {@code scheduledAt} is null, otherwise held by GHL
+     * until then. Attachments are https links (an eBook in the media library).
+     */
+    record SendEmail(String contactId, String subject, String html, List<String> attachmentUrls, Instant scheduledAt)
+            implements GhlAction {
+        public SendEmail {
+            requireId(contactId, "contactId");
+            if (subject == null || subject.isBlank() || subject.length() > MAX_SUBJECT) {
+                throw new IllegalArgumentException("a subject of 1-" + MAX_SUBJECT + " characters is required");
+            }
+            requireHtml(html);
+            attachmentUrls = attachmentUrls == null ? List.of() : List.copyOf(attachmentUrls);
+            if (attachmentUrls.size() > 5) throw new IllegalArgumentException("at most 5 attachments");
+            for (String url : attachmentUrls) {
+                if (url == null || !url.startsWith("https://") || url.length() > 2048) {
+                    throw new IllegalArgumentException("attachments must be https:// links");
+                }
+            }
+        }
+        public GhlCapability capability() { return GhlCapability.SEND_EMAIL; }
+    }
+
+    record CancelScheduledEmail(String messageId) implements GhlAction {
+        public CancelScheduledEmail {
+            requireId(messageId, "messageId");
+        }
+        public GhlCapability capability() { return GhlCapability.CANCEL_SCHEDULED_EMAIL; }
+    }
+
+    /** GHL's largest page for the blog lists: a bigger {@code limit} is refused with 422. */
+    int BLOG_PAGE = 50;
+
+    /** One page of the location's blogs, starting at {@code offset}. */
+    record ListBlogs(int offset) implements GhlAction {
+        public ListBlogs { requireOffset(offset); }
+        public ListBlogs() { this(0); }
+        public GhlCapability capability() { return GhlCapability.LIST_BLOGS; }
+    }
+
+    /** One page of the blog's authors, starting at {@code offset}. */
+    record ListBlogAuthors(int offset) implements GhlAction {
+        public ListBlogAuthors { requireOffset(offset); }
+        public ListBlogAuthors() { this(0); }
+        public GhlCapability capability() { return GhlCapability.LIST_BLOG_AUTHORS; }
+    }
+
+    /** One page of the blog's categories, starting at {@code offset}. */
+    record ListBlogCategories(int offset) implements GhlAction {
+        public ListBlogCategories { requireOffset(offset); }
+        public ListBlogCategories() { this(0); }
+        public GhlCapability capability() { return GhlCapability.LIST_BLOG_CATEGORIES; }
+    }
+
+    private static void requireOffset(int offset) {
+        if (offset < 0 || offset > 10_000) throw new IllegalArgumentException("offset out of range");
+    }
+
+    /** Whether a post already uses {@code slug} (other than {@code postId}, when given). */
+    record CheckBlogSlug(String slug, String postId) implements GhlAction {
+        public CheckBlogSlug {
+            requireSlug(slug);
+            if (postId != null) requireId(postId, "postId");
+        }
+        public GhlCapability capability() { return GhlCapability.CHECK_BLOG_SLUG; }
+    }
+
+    /** Statuses a blog post can be created or updated with. */
+    Set<String> BLOG_STATUSES = Set.of("DRAFT", "PUBLISHED", "SCHEDULED");
+    Pattern BLOG_SLUG = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+    int MAX_BLOG_DESCRIPTION = 160;
+
+    /**
+     * Every field GHL requires for a blog post, for create ({@code postId} null) and update. The
+     * HTML is CMO²'s own rendering of an approved draft; {@code publishedAt} is when it goes live.
+     */
+    record SaveBlogPost(String postId, String blogId, String authorId, List<String> categoryIds, String title,
+                        String description, String html, String imageUrl, String imageAltText, String slug,
+                        String status, Instant publishedAt) implements GhlAction {
+        public SaveBlogPost {
+            if (postId != null) requireId(postId, "postId");
+            requireId(blogId, "blogId");
+            requireId(authorId, "authorId");
+            categoryIds = categoryIds == null ? List.of() : List.copyOf(categoryIds);
+            if (categoryIds.size() > 10) throw new IllegalArgumentException("at most 10 categories");
+            for (String c : categoryIds) requireId(c, "categoryId");
+            if (title == null || title.isBlank() || title.length() > 200) {
+                throw new IllegalArgumentException("a title of 1-200 characters is required");
+            }
+            if (description == null || description.isBlank() || description.length() > MAX_BLOG_DESCRIPTION) {
+                throw new IllegalArgumentException("a description of 1-" + MAX_BLOG_DESCRIPTION + " characters is required");
+            }
+            requireHtml(html);
+            if (imageUrl == null || !imageUrl.startsWith("https://") || imageUrl.length() > 2048) {
+                throw new IllegalArgumentException("the image must be an https:// link");
+            }
+            if (imageAltText == null || imageAltText.isBlank() || imageAltText.length() > 200) {
+                throw new IllegalArgumentException("image alt text of 1-200 characters is required");
+            }
+            requireSlug(slug);
+            if (!BLOG_STATUSES.contains(status)) throw new IllegalArgumentException("status must be DRAFT, PUBLISHED or SCHEDULED");
+            if (publishedAt == null) throw new IllegalArgumentException("a publish time is required");
+        }
+        public GhlCapability capability() {
+            return postId == null ? GhlCapability.PUBLISH_BLOG_POST : GhlCapability.UPDATE_BLOG_POST;
+        }
+    }
+
     record DeleteContact(String contactId) implements GhlAction {
         public DeleteContact {
             requireId(contactId, "contactId");
@@ -103,6 +264,17 @@ public sealed interface GhlAction {
         if (id == null || !GHL_ID.matcher(id).matches()) {
             throw new IllegalArgumentException(field + " is not a valid GHL id");
         }
+    }
+
+    private static void requireSlug(String slug) {
+        if (slug == null || slug.length() > 100 || !BLOG_SLUG.matcher(slug).matches()) {
+            throw new IllegalArgumentException("the URL slug must be lower-case letters, digits and dashes (at most 100)");
+        }
+    }
+
+    private static void requireHtml(String html) {
+        if (html == null || html.isBlank()) throw new IllegalArgumentException("the email has no body");
+        if (html.length() > MAX_HTML) throw new IllegalArgumentException("the email is too long");
     }
 
     private static List<String> requireTags(List<String> tags) {

@@ -5,11 +5,15 @@ import com.cmo2.ai.AiMessages.AiResult;
 import com.cmo2.ai.JsonSchemas;
 import com.cmo2.shared.exceptions.ApiException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -66,7 +70,7 @@ public class OpenAiProvider implements AiProvider {
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
             throw new ApiException(status == 429 ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_GATEWAY,
-                    "OpenAI returned " + status + (status == 401 ? ": the API key was rejected" : ""));
+                    "OpenAI returned " + status + " for model " + modelId + reason(e));
         } catch (Exception e) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not reach OpenAI: " + e.getMessage());
         }
@@ -84,6 +88,47 @@ public class OpenAiProvider implements AiProvider {
         long prompt = usage.path("prompt_tokens").asLong(0);
         return new AiResult(message.path("content").asText(""), Math.max(0, prompt - cached),
                 usage.path("completion_tokens").asLong(0), response.path("model").asText(modelId), cached, 0);
+    }
+
+    /**
+     * Speech to text through {@code /audio/transcriptions}. The audio is sent once and not kept by
+     * CMO². Token usage is read when the model reports it (whisper-1 doesn't; it's billed by the minute).
+     */
+    @Override
+    public AiResult transcribe(byte[] audio, String filename, String mimeType, String modelId) {
+        if (!isConfigured()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "AI provider 'openai' selected but cmo2.ai.openai.api-key is not set");
+        }
+        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+        form.add("model", modelId);
+        form.add("response_format", "json");
+        form.add("file", new ByteArrayResource(audio) {
+            @Override
+            public String getFilename() {
+                return filename == null || filename.isBlank() ? "recording.webm" : filename;
+            }
+        });
+        JsonNode response;
+        try {
+            response = client.post().uri("/audio/transcriptions")
+                    .headers(h -> h.setBearerAuth(apiKey))
+                    .contentType(MediaType.MULTIPART_FORM_DATA)
+                    .body(form)
+                    .retrieve().body(JsonNode.class);
+        } catch (RestClientResponseException e) {
+            int status = e.getStatusCode().value();
+            throw new ApiException(status == 429 ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_GATEWAY,
+                    "OpenAI couldn't transcribe the audio (" + status + reason(e) + ")");
+        } catch (Exception e) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not reach OpenAI: " + e.getMessage());
+        }
+        if (response == null || response.path("text").asText("").isBlank()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "No speech was found in the recording");
+        }
+        JsonNode usage = response.path("usage");
+        return new AiResult(response.path("text").asText(), usage.path("input_tokens").asLong(0),
+                usage.path("output_tokens").asLong(0), modelId);
     }
 
     Map<String, Object> body(AiRequest request, String modelId) {
@@ -113,5 +158,26 @@ public class OpenAiProvider implements AiProvider {
     static String schemaName(String kind) {
         String name = (kind == null || kind.isBlank() ? "answer" : kind).replaceAll("[^A-Za-z0-9_-]", "_");
         return name.length() <= 64 ? name : name.substring(0, 64);
+    }
+
+    /**
+     * OpenAI's own explanation from an error response ({@code error.message}, e.g. "The model
+     * `gpt-5` does not exist or you do not have access to it."), flattened and shortened.
+     */
+    private static final ObjectMapper ERROR_JSON = new ObjectMapper();
+
+    static String reason(RestClientResponseException e) {
+        String message = null;
+        try {
+            JsonNode body = ERROR_JSON.readTree(e.getResponseBodyAsString());
+            message = body == null ? null : body.path("error").path("message").asText(null);
+        } catch (Exception ignored) {
+            // not JSON: fall back to the status alone
+        }
+        if (message == null || message.isBlank()) {
+            return e.getStatusCode().value() == 401 ? ": the API key was rejected" : "";
+        }
+        String flat = message.replaceAll("\\s+", " ").strip();
+        return ": " + (flat.length() > 300 ? flat.substring(0, 300) + "…" : flat);
     }
 }

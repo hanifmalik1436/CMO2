@@ -7,9 +7,13 @@ import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
 import {
   approveAsset, assetBody, editAssetContent, listApprovals, listSocialAccounts, publishAsset, rejectAsset,
+  splitEmailSequence, splitInto,
 } from './assetsApi'
 import type { ApprovalItem, AssetStatus, Company, SocialAccounts, StudioFormat } from '../../lib/types'
 import { listStudioFormats } from '../studio/studioApi'
+import EmailPanel, { EbookPanel, EmailHeader } from './EmailPanel'
+import LandingPanel from './LandingPanel'
+import BlogPanel from './BlogPanel'
 
 const TABS: { status: AssetStatus; label: string }[] = [
   { status: 'PENDING_APPROVAL', label: 'Waiting' },
@@ -120,9 +124,16 @@ function DraftCard({ item }: { item: ApprovalItem }) {
             {format ? `${format.platformLabel} · ${format.label.toLowerCase()}` : a.type.replace(/_/g, ' ').toLowerCase()}
             {' '}· {a.language} · v{a.version} · {new Date(a.createdAt).toLocaleString()}
           </p>
+          {a.suggestedPublishAt && (
+            <p className="mt-1 text-xs text-brand-glow">
+              Smart Schedule suggests {new Date(a.suggestedPublishAt).toLocaleString()} (only once you approve and publish)
+            </p>
+          )}
         </div>
         <StatusPill status={a.status} />
       </div>
+
+      {item.email && <EmailHeader email={item.email} />}
 
       {pending ? (
         <textarea
@@ -175,9 +186,17 @@ function DraftCard({ item }: { item: ApprovalItem }) {
         </div>
       )}
 
-      {a.status === 'APPROVED' && <PublishPanel item={item} onDone={refresh} />}
+      {a.type === 'EMAIL' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <EmailPanel item={item} onDone={refresh} />}
+      {a.type === 'LANDING_PAGE' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <LandingPanel item={item} onDone={refresh} />}
+      {blogPost(a) && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <BlogPanel item={item} onDone={refresh} />}
+      {a.type === 'EBOOK' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <EbookPanel item={item} copyText={assetBody(a)} />}
+      {a.type === 'EMAIL_SEQUENCE' && (pending || a.status === 'APPROVED') && <SplitPanel item={item} onDone={refresh} />}
+      {a.status === 'APPROVED' && !OWN_PANEL.has(a.type) && !blogPost(a) && (
+        <PublishPanel item={item} onDone={refresh} />
+      )}
 
-      {item.latestDeployment && <LastAttempt item={item} />}
+      {/* An approved draft GHL can't publish only gets "copy the text", so an old failed attempt would just be noise. */}
+      {item.latestDeployment && !OWN_PANEL.has(a.type) && !blogPost(a) && (postLike(item) || a.status !== 'APPROVED') && <LastAttempt item={item} />}
 
       {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
     </GlassCard>
@@ -190,22 +209,74 @@ function useFormat(key: string | null): StudioFormat | undefined {
   return key ? formats.data?.find((f) => f.key === key) : undefined
 }
 
+/** Kinds with their own panel (emails, landing pages, eBooks, sequences), which shows their own history. */
+const OWN_PANEL = new Set(['EMAIL', 'LANDING_PAGE', 'EBOOK', 'EMAIL_SEQUENCE'])
+
+/** Blog posts for the customer's website: Asset Generator posts and Content Studio website articles. */
+function blogPost(a: ApprovalItem['asset']) {
+  return a.type === 'BLOG_POST' && (a.contentFormat == null || a.contentFormat === 'SITE_ARTICLE')
+}
+
+/** Social posts and Content Studio drafts: the only kinds the Publish panel can send to GoHighLevel. */
+function postLike(item: ApprovalItem) {
+  return item.asset.type === 'SOCIAL_MEDIA' || item.asset.contentFormat != null
+}
+
 function PublishPanel({ item, onDone }: { item: ApprovalItem; onDone: () => void }) {
   const a = item.asset
   const format = useFormat(a.contentFormat)
-  if (format && !format.publishable) return <CopyPanel item={item} platform={format.platformLabel} />
+  if (format && !format.publishable) {
+    return <CopyPanel item={item} message={`GoHighLevel can't schedule this format, so copy the approved text into ${format.platformLabel}.`} />
+  }
+  if (!postLike(item)) {
+    const kind = a.type.replace(/_/g, ' ').toLowerCase()
+    return <CopyPanel item={item} message={`GoHighLevel has no way to publish a ${kind} from CMO², so copy the approved text into GHL.`} />
+  }
   return <PostPanel item={item} onDone={onDone} format={format} />
 }
 
+/** An email sequence becomes one Email draft per email; each is approved and sent from its own email panel. */
+function SplitPanel({ item, onDone }: { item: ApprovalItem; onDone: () => void }) {
+  const a = item.asset
+  const done = splitInto(a)
+  const [error, setError] = useState<string | null>(null)
+  const split = useMutation({
+    mutationFn: () => splitEmailSequence(a.id),
+    onSuccess: onDone,
+    onError: (err) => setError(apiErrorMessage(err, 'Could not split the sequence')),
+  })
+  return (
+    <div className="mt-4 rounded-lg border border-white/10 p-3">
+      <h4 className="text-sm font-semibold text-white">Send through GoHighLevel</h4>
+      {done ? (
+        <p className="mt-2 text-xs text-gray-400">
+          Split into {done.length} email draft{done.length === 1 ? '' : 's'}. Approve each under <b>Waiting</b>, then send it
+          from its email panel.
+        </p>
+      ) : (
+        <>
+          <p className="mt-2 text-xs text-gray-400">
+            GoHighLevel sends one email at a time. Split this sequence into separate Email drafts (one per "Email 1",
+            "Email 2"…); each waits for your approval and is then sent from its own email panel. This sequence stays as it is.
+            {a.status === 'PENDING_APPROVAL' && ' Unsaved edits above are not included: save them first.'}
+          </p>
+          <button className="btn-primary mt-3" disabled={split.isPending} onClick={() => { setError(null); split.mutate() }}>
+            {split.isPending ? 'Splitting…' : 'Split into emails'}
+          </button>
+        </>
+      )}
+      {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
+    </div>
+  )
+}
+
 /** Threads, carousels, scripts, articles and newsletters: approved here, then pasted into the platform. */
-function CopyPanel({ item, platform }: { item: ApprovalItem; platform: string }) {
+function CopyPanel({ item, message }: { item: ApprovalItem; message: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="mt-4 rounded-lg border border-white/10 p-3">
       <h4 className="text-sm font-semibold text-white">Use it</h4>
-      <p className="mt-2 text-xs text-gray-400">
-        GoHighLevel can't schedule this format, so copy the approved text into {platform}.
-      </p>
+      <p className="mt-2 text-xs text-gray-400">{message}</p>
       <button
         className="btn-primary mt-3"
         onClick={async () => {
@@ -233,7 +304,11 @@ function PostPanel({ item, onDone, format }: { item: ApprovalItem; onDone: () =>
     enabled: social,
   })
   const [chosen, setChosen] = useState<string[] | null>(null)
-  const [when, setWhen] = useState(() => localInput(new Date(Date.now() + 10 * 60_000)))
+  // Smart Schedule's suggestion, when it's still ahead; otherwise ten minutes from now.
+  const [when, setWhen] = useState(() => {
+    const suggested = a.suggestedPublishAt ? new Date(a.suggestedPublishAt) : null
+    return localInput(suggested && suggested.getTime() > Date.now() + 5 * 60_000 ? suggested : new Date(Date.now() + 10 * 60_000))
+  })
   const [media, setMedia] = useState('')
   const [checked, setChecked] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -265,7 +340,7 @@ function PostPanel({ item, onDone, format }: { item: ApprovalItem; onDone: () =>
       {accounts.data?.message && <p className="mt-2 text-xs text-gray-400">{accounts.data.message}</p>}
       {!social && (
         <p className="mt-2 text-xs text-gray-400">
-          Only social posts publish to GoHighLevel so far. Email waits on the email spike; for now, copy the approved text into GHL.
+          GoHighLevel publishes social posts. For this kind of draft, copy the approved text into GHL.
         </p>
       )}
 

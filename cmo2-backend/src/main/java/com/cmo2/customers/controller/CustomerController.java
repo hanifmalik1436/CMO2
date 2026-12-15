@@ -3,6 +3,7 @@ package com.cmo2.customers.controller;
 import com.cmo2.customers.dto.CustomerDtos.CanonResponse;
 import com.cmo2.customers.dto.CustomerDtos.IdentityResponse;
 import com.cmo2.customers.dto.CustomerDtos.ProfileResponse;
+import com.cmo2.customers.dto.CustomerDtos.SaveAvatarRequest;
 import com.cmo2.customers.dto.CustomerDtos.SaveCanonDraftRequest;
 import com.cmo2.customers.dto.CustomerDtos.UpdateProfileRequest;
 import com.cmo2.customers.service.CustomerCanonService;
@@ -11,6 +12,9 @@ import com.cmo2.customers.service.CustomerProfileService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -46,6 +50,24 @@ public class CustomerController {
     @Operation(summary = "Edit the customer's profile (OWNER/ADMIN)")
     public ProfileResponse update(@PathVariable Long companyId, @Valid @RequestBody UpdateProfileRequest request) {
         return profiles.update(companyId, request);
+    }
+
+    @PutMapping("/profile/avatar")
+    @Operation(summary = "Replace the customer avatar every AI call gets (OWNER/ADMIN); blank clears it")
+    public ProfileResponse saveAvatar(@PathVariable Long companyId, @Valid @RequestBody SaveAvatarRequest request) {
+        return profiles.saveAvatar(companyId, request.content());
+    }
+
+    @PostMapping(value = "/profile/logo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Upload the customer's logo (PNG, JPEG or WebP, at most 2 MB) to their GHL media")
+    public ProfileResponse uploadLogo(@PathVariable Long companyId, @RequestPart("file") MultipartFile file) {
+        return profiles.uploadLogo(companyId, file);
+    }
+
+    @DeleteMapping("/profile/logo")
+    @Operation(summary = "Stop using the customer's logo")
+    public ProfileResponse removeLogo(@PathVariable Long companyId) {
+        return profiles.removeLogo(companyId);
     }
 
     @GetMapping("/identity")

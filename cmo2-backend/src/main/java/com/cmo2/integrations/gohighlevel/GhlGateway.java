@@ -8,10 +8,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriBuilder;
@@ -86,6 +90,20 @@ public class GhlGateway {
 
     public JsonNode post(String path, Object body, String token, String rateKey) {
         return execute(HttpMethod.POST, path, Map.of(), body, token, rateKey, false);
+    }
+
+    /**
+     * A multipart upload (one file part plus plain fields). Like every POST it is never retried.
+     */
+    public JsonNode postMultipart(String path, String fileField, String fileName, String mimeType, byte[] bytes,
+                                  Map<String, String> fields, String token, String rateKey) {
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        HttpHeaders fileHeaders = new HttpHeaders();
+        fileHeaders.setContentType(MediaType.parseMediaType(mimeType));
+        fileHeaders.setContentDispositionFormData(fileField, fileName);
+        parts.add(fileField, new HttpEntity<>(new ByteArrayResource(bytes), fileHeaders));
+        fields.forEach(parts::add);
+        return execute(HttpMethod.POST, path, Map.of(), parts, token, rateKey, false);
     }
 
     public JsonNode put(String path, Object body, String token, String rateKey) {
@@ -174,7 +192,9 @@ public class GhlGateway {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .header("Version", version)
                         .accept(MediaType.APPLICATION_JSON);
-                if (body != null) {
+                if (body instanceof MultiValueMap<?, ?>) {
+                    spec.contentType(MediaType.MULTIPART_FORM_DATA).body(body);
+                } else if (body != null) {
                     spec.contentType(MediaType.APPLICATION_JSON).body(body);
                 }
                 return spec.<JsonNode>exchange((request, response) -> {

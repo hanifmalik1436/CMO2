@@ -95,6 +95,24 @@ class ProviderWireTest {
     }
 
     @Test
+    void openAiTranscribesAudioSentAsAMultipartUpload() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://openai.test/v1");
+        MockRestServiceServer mock = MockRestServiceServer.bindTo(builder).build();
+        mock.expect(requestTo("https://openai.test/v1/audio/transcriptions"))
+                .andExpect(header("Authorization", "Bearer sk-test"))
+                .andExpect(request -> assertThat(request.getHeaders().getContentType().toString()).startsWith("multipart/form-data"))
+                .andExpect(request -> assertThat(((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString())
+                        .contains("name=\"model\"").contains("whisper-1").contains("filename=\"memo.webm\""))
+                .andRespond(withSuccess("{\"text\":\"We help owners regain control.\"}", MediaType.APPLICATION_JSON));
+
+        AiResult result = new OpenAiProvider("sk-test", builder).transcribe(new byte[]{1, 2, 3}, "memo.webm", "audio/webm", "whisper-1");
+
+        assertThat(result.text()).isEqualTo("We help owners regain control.");
+        assertThat(result.model()).isEqualTo("whisper-1");
+        mock.verify();
+    }
+
+    @Test
     void openAiRefusalsAndRejectedKeysAreErrors() {
         RestClient.Builder builder = RestClient.builder().baseUrl("https://openai.test/v1");
         MockRestServiceServer mock = MockRestServiceServer.bindTo(builder).build();
@@ -106,6 +124,24 @@ class ProviderWireTest {
 
         assertThatThrownBy(() -> provider.generate(req, "gpt-5")).isInstanceOf(ApiException.class).hasMessageContaining("declined");
         assertThatThrownBy(() -> provider.generate(req, "gpt-5")).isInstanceOf(ApiException.class).hasMessageContaining("API key was rejected");
+    }
+
+    @Test
+    void openAiErrorsCarryOpenAisOwnReasonAndTheModel() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://openai.test/v1");
+        MockRestServiceServer mock = MockRestServiceServer.bindTo(builder).build();
+        mock.expect(requestTo("https://openai.test/v1/chat/completions")).andRespond(withStatus(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"error\":{\"message\":\"The model `gpt-5-mini` does not exist\\nor you do not have access to it.\",\"code\":\"model_not_found\"}}"));
+        mock.expect(requestTo("https://openai.test/v1/chat/completions")).andRespond(withStatus(HttpStatus.NOT_FOUND)
+                .body("<html>not json</html>"));
+        OpenAiProvider provider = new OpenAiProvider("sk-test", builder);
+        AiRequest req = new AiRequest(null, "x", AiModelTier.TRANSLATION, "TRANSLATION", 100);
+
+        assertThatThrownBy(() -> provider.generate(req, "gpt-5-mini")).isInstanceOf(ApiException.class)
+                .hasMessage("OpenAI returned 404 for model gpt-5-mini: The model `gpt-5-mini` does not exist or you do not have access to it.");
+        assertThatThrownBy(() -> provider.generate(req, "gpt-5-mini")).isInstanceOf(ApiException.class)
+                .hasMessage("OpenAI returned 404 for model gpt-5-mini");
     }
 
     // ---- Anthropic (real SDK against a local fake API) -------------------------------------

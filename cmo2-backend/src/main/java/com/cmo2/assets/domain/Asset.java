@@ -48,6 +48,10 @@ public class Asset extends BaseTenantEntity {
     @Column(name = "idea_id")
     private Long ideaId;
 
+    /** Smart Schedule's suggested publishing time; a suggestion only, nothing is scheduled before approval. */
+    @Column(name = "suggested_publish_at")
+    private Instant suggestedPublishAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
     private AssetStatus status = AssetStatus.PENDING_APPROVAL;
@@ -78,4 +82,27 @@ public class Asset extends BaseTenantEntity {
     /** Why it was rejected, or the approver's note. */
     @Column(name = "review_note", length = 1000)
     private String reviewNote;
+
+    /** An email's eBook file, as uploaded to the customer's GHL Media. */
+    @Column(name = "attachment_url", length = 2048)
+    private String attachmentUrl;
+
+    @Column(name = "attachment_name", length = 255)
+    private String attachmentName;
+
+    /** The GHL email template this email was saved as, so saving again updates it. */
+    @Column(name = "ghl_template_id", length = 64)
+    private String ghlTemplateId;
+
+    /** A landing page's public link: its .html file in GHL media, or the GHL funnel page it was pasted into. */
+    @Column(name = "page_url", length = 2048)
+    private String pageUrl;
+
+    /** {@code GHL_MEDIA} or {@code FUNNEL}. */
+    @Column(name = "page_source", length = 16)
+    private String pageSource;
+
+    /** A blog post's featured image, when the owner uploaded one instead of using the logo. */
+    @Column(name = "cover_image_url", length = 2048)
+    private String coverImageUrl;
 }

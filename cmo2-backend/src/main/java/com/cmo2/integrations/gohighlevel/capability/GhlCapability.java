@@ -10,10 +10,27 @@ public enum GhlCapability {
     LIST_SOCIAL_ACCOUNTS(RiskTier.READ, "socialplanner/account.readonly"),
     LIST_USERS(RiskTier.READ, "users.readonly"),
     LIST_CUSTOM_VALUES(RiskTier.READ, "locations/customValues.readonly"),
+    LIST_TAGS(RiskTier.READ, "locations/tags.readonly"),
+    LIST_CONTACTS(RiskTier.READ, "contacts.readonly"),
+    LIST_BLOGS(RiskTier.READ, "blogs/list.readonly"),
+    LIST_BLOG_AUTHORS(RiskTier.READ, "blogs/author.readonly"),
+    LIST_BLOG_CATEGORIES(RiskTier.READ, "blogs/category.readonly"),
+    CHECK_BLOG_SLUG(RiskTier.READ, "blogs/check-slug.readonly"),
     ADD_CONTACT_TAGS(RiskTier.REVERSIBLE_WRITE, "contacts.write"),
     REMOVE_CONTACT_TAGS(RiskTier.REVERSIBLE_WRITE, "contacts.write"),
     UPDATE_CUSTOM_VALUE(RiskTier.REVERSIBLE_WRITE, "locations/customValues.write"),
+    /** A file in the sub-account's media library; nobody receives it until something links to it. */
+    UPLOAD_MEDIA(RiskTier.REVERSIBLE_WRITE, "medias.write"),
+    /** A template in the sub-account's email builder; nobody receives it until someone sends it. */
+    SAVE_EMAIL_TEMPLATE(RiskTier.REVERSIBLE_WRITE, "emails/builder.write"),
+    CANCEL_SCHEDULED_EMAIL(RiskTier.REVERSIBLE_WRITE, "conversations/message.write"),
     CREATE_SOCIAL_POST(RiskTier.CLIENT_FACING, "socialplanner/post.write"),
+    /** One email to one contact, now or scheduled. */
+    SEND_EMAIL(RiskTier.CLIENT_FACING, "conversations/message.write"),
+    /** A post in the customer's GHL blog: public once published or at its scheduled time. */
+    PUBLISH_BLOG_POST(RiskTier.CLIENT_FACING, "blogs/post.write"),
+    /** Changes a blog post, e.g. publishes a draft. */
+    UPDATE_BLOG_POST(RiskTier.CLIENT_FACING, "blogs/post-update.write"),
     DELETE_CONTACT(RiskTier.DESTRUCTIVE, "contacts.write");
 
     public final RiskTier tier;

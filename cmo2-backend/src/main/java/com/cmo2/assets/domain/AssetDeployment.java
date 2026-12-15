@@ -46,4 +46,24 @@ public class AssetDeployment extends BaseTenantEntity {
     /** Comma-separated social account ids the post targets. */
     @Column(name = "target_accounts", length = 2000)
     private String targetAccounts;
+
+    /** For an email: the GHL tag whose contacts it was sent to, and how that went. */
+    @Column(name = "audience_tag", length = 100)
+    private String audienceTag;
+
+    @Column(name = "recipients")
+    private Integer recipients;
+
+    @Column(name = "scheduled_count")
+    private Integer scheduledCount;
+
+    @Column(name = "failed_count")
+    private Integer failedCount;
+
+    @Column(name = "unconfirmed_count")
+    private Integer unconfirmedCount;
+
+    /** For a blog post: the blog, author, categories, slug, status and time, as JSON (an update sends them all again). */
+    @Column(name = "settings_json", columnDefinition = "LONGTEXT")
+    private String settingsJson;
 }

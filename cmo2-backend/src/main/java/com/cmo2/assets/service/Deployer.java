@@ -102,6 +102,18 @@ public class Deployer {
         if (asset.getStatus() != AssetStatus.APPROVED) {
             throw ApiException.conflict("Approve this draft before publishing it (it's " + asset.getStatus() + ")");
         }
+        if (asset.getType() == AssetType.EMAIL) {
+            throw ApiException.conflict("Send emails from the email panel: save as a GHL template, send a test, or schedule to a tag");
+        }
+        if (asset.getType() == AssetType.LANDING_PAGE) {
+            throw ApiException.conflict("Use the landing page panel: download it, paste it into a GHL funnel, put it in GHL media, or email it");
+        }
+        if (com.cmo2.assets.blog.BlogPublisher.isBlogPost(asset)) {
+            throw ApiException.conflict("Use the blog panel to publish this post to the customer's GHL blog");
+        }
+        if (asset.getType() == AssetType.EMAIL_SEQUENCE) {
+            throw ApiException.conflict("Split the sequence into single emails (Split into emails), then approve each and send it from its email panel");
+        }
         ContentFormat format = ContentFormat.of(asset.getContentFormat());
         if (format != null && !format.publishable) {
             throw ApiException.conflict(format.platformLabel + " " + format.label.toLowerCase()

@@ -6,7 +6,7 @@ package com.cmo2.tenancy.domain;
  * agency running CMO² for all its customers — has no connection cap.
  */
 public enum PlanCode {
-    STARTER(1, 3, 500_000L, 2),
+    STARTER(1, 3, 1_000_000L, 2),
     PRO(5, 10, 3_000_000L, 10),
     ENTERPRISE(Integer.MAX_VALUE, Integer.MAX_VALUE, 15_000_000L, Integer.MAX_VALUE);
 

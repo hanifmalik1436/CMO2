@@ -8,6 +8,8 @@ import RequireRole from '../../app/guards/RequireRole'
 import { apiErrorMessage } from '../../lib/api'
 import { AiCallsCard, MemoryCard, ScheduleCard } from './CustomerLoopPanels'
 import { LearningPanel } from './LearningPanel'
+import { AvatarCard } from './AvatarCard'
+import { LogoCard } from './LogoCard'
 import { CanonCard } from './CanonCard'
 import { getCustomerProfile, getIdentityBlock, getWeekTrends, updateCustomerProfile } from './customersApi'
 import { METRIC_ORDER, kpiLabel, kpiValue } from '../integrations/kpiFormat'
@@ -64,6 +66,8 @@ export default function CustomerDetailPage() {
             <WeekFigures companyId={companyId} />
             <LearningPanel companyId={companyId} />
             <MemoryCard companyId={companyId} />
+            <LogoCard profile={profile.data} />
+            <AvatarCard profile={profile.data} />
             <CanonCard companyId={companyId} />
             <ProfileForm profile={profile.data} />
           </div>

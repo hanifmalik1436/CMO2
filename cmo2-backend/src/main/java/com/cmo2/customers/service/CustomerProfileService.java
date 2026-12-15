@@ -5,6 +5,9 @@ import com.cmo2.customers.dto.CustomerDtos.ProfileResponse;
 import com.cmo2.customers.dto.CustomerDtos.UpdateProfileRequest;
 import com.cmo2.customers.repository.CustomerProfileRepository;
 import com.cmo2.integrations.core.SyncModels.CustomerFacts;
+import com.cmo2.integrations.gohighlevel.GhlApiException;
+import com.cmo2.integrations.gohighlevel.GhlMedia;
+import com.cmo2.integrations.gohighlevel.GhlPostUnconfirmedException;
 import com.cmo2.shared.audit.AuditService;
 import com.cmo2.shared.exceptions.ApiException;
 import com.cmo2.shared.tenancy.TenantGuard;
@@ -12,10 +15,14 @@ import com.cmo2.tenancy.domain.Company;
 import com.cmo2.tenancy.dto.CompanyDtos.UpdateCompanyRequest;
 import com.cmo2.tenancy.repository.CompanyRepository;
 import com.cmo2.tenancy.service.CompanyService;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
 
 import java.time.Instant;
 import java.util.Arrays;
@@ -33,13 +40,18 @@ public class CustomerProfileService {
     private final CompanyRepository companies;
     private final CompanyService companyService;
     private final AuditService audit;
+    private final GhlMedia media;
+
+    /** A logo is small: it goes in every landing page and email. */
+    public static final int MAX_LOGO_BYTES = 2 * 1024 * 1024;
 
     public CustomerProfileService(CustomerProfileRepository profiles, CompanyRepository companies,
-                                  CompanyService companyService, AuditService audit) {
+                                  CompanyService companyService, AuditService audit, GhlMedia media) {
         this.profiles = profiles;
         this.companies = companies;
         this.companyService = companyService;
         this.audit = audit;
+        this.media = media;
     }
 
     @Transactional(readOnly = true)
@@ -66,6 +78,67 @@ public class CustomerProfileService {
         p = profiles.save(p);
 
         audit.record("CUSTOMER_PROFILE_UPDATED", "Company", String.valueOf(companyId), company.getName());
+        return toResponse(company, p);
+    }
+
+    /** Replaces the customer's avatar, which every AI call for them gets. Blank clears it. */
+    @Transactional
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ProfileResponse saveAvatar(Long companyId, String content) {
+        Company company = owned(companyId);
+        CustomerProfile p = findOrNew(company.getTenantId(), companyId);
+        p.setAvatar(blankToNull(content));
+        p.setAvatarUpdatedAt(Instant.now());
+        p = profiles.save(p);
+        audit.record("CUSTOMER_AVATAR_UPDATED", "Company", String.valueOf(companyId), company.getName());
+        return toResponse(company, p);
+    }
+
+    /**
+     * Stage 1 (Innovation): the customer's logo, uploaded to their GHL media and reused in landing
+     * pages, emails and blog posts. PNG, JPEG or WebP of at most 2 MB, checked by content.
+     */
+    @Transactional(noRollbackFor = GhlApiException.class)
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ProfileResponse uploadLogo(Long companyId, MultipartFile file) {
+        Company company = owned(companyId);
+        if (file == null || file.isEmpty()) throw ApiException.badRequest("Choose an image to upload");
+        if (file.getSize() > MAX_LOGO_BYTES) throw ApiException.badRequest("The logo is larger than 2 MB");
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException e) {
+            throw ApiException.badRequest("Could not read the file");
+        }
+        String mime = GhlMedia.sniff(bytes);
+        if (mime == null || GhlMedia.PDF.equals(mime)) throw ApiException.badRequest("The logo must be a PNG, JPEG or WebP image");
+        String name = GhlMedia.fileName(file.getOriginalFilename(), mime, "logo");
+        String url;
+        try {
+            url = media.upload(companyId, name, mime, bytes);
+        } catch (GhlPostUnconfirmedException e) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "GoHighLevel didn't answer: " + e.getMessage());
+        } catch (GhlApiException e) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "GoHighLevel: " + e.getMessage());
+        }
+        CustomerProfile p = findOrNew(company.getTenantId(), companyId);
+        p.setLogoUrl(url);
+        p.setLogoName(clip(name, 255));
+        p = profiles.save(p);
+        audit.record("CUSTOMER_LOGO_UPLOADED", "Company", String.valueOf(companyId), name);
+        return toResponse(company, p);
+    }
+
+    /** Forgets the logo; the file stays in the customer's GHL media. */
+    @Transactional
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public ProfileResponse removeLogo(Long companyId) {
+        Company company = owned(companyId);
+        CustomerProfile p = findOrNew(company.getTenantId(), companyId);
+        p.setLogoUrl(null);
+        p.setLogoName(null);
+        p = profiles.save(p);
+        audit.record("CUSTOMER_LOGO_REMOVED", "Company", String.valueOf(companyId), null);
         return toResponse(company, p);
     }
 
@@ -128,7 +201,11 @@ public class CustomerProfileService {
                 p == null ? null : p.getPhone(),
                 p == null ? null : p.getEmail(),
                 channels(p),
-                p == null ? null : p.getFactsSyncedAt());
+                p == null ? null : p.getFactsSyncedAt(),
+                p == null ? null : p.getAvatar(),
+                p == null ? null : p.getAvatarUpdatedAt(),
+                p == null ? null : p.getLogoUrl(),
+                p == null ? null : p.getLogoName());
     }
 
     private static String keep(String current, String incoming, int max) {
