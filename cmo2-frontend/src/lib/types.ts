@@ -51,6 +51,7 @@ export interface CompanyInput {
 // ---- AI Asset Generator (Phase 4) ----
 
 export type AssetTypeKey =
+  | 'EMAIL'
   | 'EMAIL_SEQUENCE'
   | 'EBOOK'
   | 'BLOG_POST'
@@ -90,6 +91,57 @@ export interface ApprovalItem {
   asset: Asset
   companyName: string | null
   latestDeployment: AssetDeployment | null
+  /** Emails only: what the email panel needs. */
+  email: EmailInfo | null
+}
+
+/** An email draft's parts; {@code problem} says why it can't be sent yet (e.g. no subject line). */
+export interface EmailInfo {
+  subject: string | null
+  preview: string | null
+  buttonText: string | null
+  attachmentUrl: string | null
+  attachmentName: string | null
+  ghlTemplateId: string | null
+  problem: string | null
+  /** Landing pages: the page's link (GHL media file or a funnel page) and where it came from. */
+  pageUrl?: string | null
+  pageSource?: 'GHL_MEDIA' | 'FUNNEL' | null
+  /** The customer's logo, shown at the top of every email. */
+  logoUrl?: string | null
+}
+
+export type EmailSendStatus = 'PENDING' | 'SENDING' | 'SCHEDULED' | 'SENT' | 'FAILED' | 'UNCONFIRMED' | 'CANCELLED'
+
+export interface EmailSend {
+  id: number
+  email: string | null
+  test: boolean
+  status: EmailSendStatus
+  error: string | null
+  scheduledFor: string | null
+  createdAt: string
+}
+
+export interface EmailSends {
+  deployment: AssetDeployment | null
+  latest: EmailSend[]
+}
+
+export interface EmailAudience {
+  tag: string
+  recipients: number
+  doNotEmail: number
+  noEmail: number
+  scanned: number
+  truncated: boolean
+  maxRecipients: number
+  live: boolean
+}
+
+export interface GhlTags {
+  live: boolean
+  tags: string[]
 }
 
 export interface SocialAccount {
@@ -114,7 +166,9 @@ export interface PublishOptions {
 
 export interface GenerateResult {
   english: Asset
-  spanish: Asset
+  /** Null when the Spanish translation failed; translationError says why. */
+  spanish: Asset | null
+  translationError?: string | null
 }
 
 export interface AssetDeployment {
@@ -126,6 +180,55 @@ export interface AssetDeployment {
   deployedAt: string | null
   scheduledFor: string | null
   targetAccounts: string[]
+  /** Emails sent to a tag: the tag and how the send went. */
+  audienceTag: string | null
+  recipients: number | null
+  scheduledCount: number | null
+  failedCount: number | null
+  unconfirmedCount: number | null
+  /** Blog posts: the blog, author, categories, slug, status (DRAFT, SCHEDULED, PUBLISHED), time and link. */
+  settings?: BlogPostSettings | null
+}
+
+export interface BlogPostSettings {
+  blogId?: string
+  authorId?: string
+  categoryIds?: string[]
+  slug?: string
+  status?: 'DRAFT' | 'SCHEDULED' | 'PUBLISHED'
+  publishedAt?: string
+  imageUrl?: string
+  url?: string
+}
+
+export interface BlogOption {
+  id: string
+  name: string
+}
+
+/** What the blog panel needs: the customer's GHL blogs, authors, categories, and the post's parts. */
+export interface BlogOptions {
+  live: boolean
+  blogs: BlogOption[]
+  authors: BlogOption[]
+  categories: BlogOption[]
+  title: string | null
+  description: string | null
+  slug: string
+  imageUrl: string | null
+  imageSource: 'cover' | 'logo' | null
+  problem: string | null
+  latest: AssetDeployment | null
+}
+
+export interface BlogPublishInput {
+  blogId: string
+  authorId: string
+  categoryIds: string[]
+  slug: string
+  mode: 'NOW' | 'SCHEDULE' | 'DRAFT'
+  at?: string
+  confirmRetry?: boolean
 }
 
 export interface AiUsage {
@@ -558,6 +661,40 @@ export interface CustomerProfile {
   email: string | null
   socialChannels: string[]
   factsSyncedAt: string | null
+  avatar: string | null
+  avatarUpdatedAt: string | null
+  /** The customer's logo in their GHL media; used in landing pages, emails and blog posts. */
+  logoUrl: string | null
+  logoName: string | null
+}
+
+export type AvatarStep = 'AVATAR' | 'MARKET' | 'PAINS' | 'DAY'
+
+export interface AvatarRunSummary {
+  id: number
+  title: string
+  status: 'RUNNING' | 'READY' | 'FAILED'
+  currentStep: AvatarStep | null
+  done: AvatarStep[]
+  /** This attempt is exactly what the customer's profile holds now. */
+  live: boolean
+  createdAt: string
+  /** How many attempts a master avatar combines; 0 for one made from reviews. */
+  sourceCount: number
+}
+
+export interface AvatarRunDetail {
+  run: AvatarRunSummary
+  companyId: number
+  /** Null for a master avatar. */
+  reviews: string | null
+  sections: Partial<Record<AvatarStep, string>>
+  samplePost: string | null
+  note: string | null
+  startedAt: string
+  profileText: string
+  /** A master avatar's sources, as they were when combined. */
+  sources: { id: number; title: string }[]
 }
 
 export interface CustomerProfileInput {

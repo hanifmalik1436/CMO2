@@ -33,6 +33,16 @@ public class StubAiProvider implements AiProvider {
             text = StubContentWriter.ideas(request.userPrompt(), maxItems(request.jsonSchema(), "ideas", 8));
         } else if (kind.startsWith("STUDIO:")) {
             text = StubContentWriter.piece(kind.substring("STUDIO:".length()), request.fullSystemPrompt(), request.userPrompt());
+        } else if (kind.startsWith("AVATAR_SHORTEN:")) {
+            // Demo: keep the first 5,000 characters of the section.
+            String section = request.userPrompt().substring(request.userPrompt().indexOf('\n') + 1);
+            int end = section.lastIndexOf("\n\nShorten this section");
+            section = end < 0 ? section : section.substring(0, end);
+            text = section.length() <= 5_000 ? section : section.substring(0, 5_000);
+        } else if (kind.startsWith("AVATAR_MASTER:")) {
+            text = StubAvatarWriter.master(kind.substring("AVATAR_MASTER:".length()), request.userPrompt());
+        } else if (kind.startsWith("AVATAR:")) {
+            text = StubAvatarWriter.section(kind.substring("AVATAR:".length()), request.userPrompt());
         } else if (request.jsonSchema() != null) {
             text = sampleJson(request.jsonSchema(), "answer").toString();
         } else if (kind.startsWith("STRAT:")) {
@@ -40,6 +50,10 @@ public class StubAiProvider implements AiProvider {
         } else {
             text = switch (kind) {
                 case "EMAIL_SEQUENCE" -> emailSequence();
+                case "EMAIL" -> singleEmail();
+                case "EBOOK" -> ebook();
+                case "LANDING_PAGE" -> landingPage();
+                case "BLOG_POST" -> blogPost();
                 case "TRANSLATION" -> translate(request.userPrompt());
                 case "SMS_CAMPAIGN" -> smsCampaign();
                 case "SOCIAL_MEDIA" -> socialPack();
@@ -115,6 +129,71 @@ public class StubAiProvider implements AiProvider {
                 + "3. [Tip] Steal this 2-line CTA we use everywhere.\n"
                 + "4. [Proof] \"Best decision we made this year.\" — happy client.\n"
                 + "5. [CTA] Comment 'INFO' and we'll send the playbook.\n";
+    }
+
+    /** Demo email in the layout the email panel reads: Subject, Preview, body, Button. */
+    private String singleEmail() {
+        return "Subject: Your free guide to a calmer decision\n"
+                + "Preview: Five plain-English steps, and no pressure to call us.\n\n"
+                + "Hi {{first_name}},\n\n"
+                + "Most people we speak to have spent months trying to work things out alone. "
+                + "So we wrote down what we tell every family in the first conversation.\n\n"
+                + "**Inside the guide:**\n"
+                + "- The three options most owners have, side by side\n"
+                + "- The questions to ask before signing anything\n"
+                + "- How to spot a lowball offer\n\n"
+                + "It takes ten minutes to read, and it's yours to keep.\n\n"
+                + "Talk soon,\nThe team\n\n"
+                + "Button: Download the free guide";
+    }
+
+    /** Demo eBook with a title, sections and a closing call to action, for the PDF. */
+    private String ebook() {
+        return "# Your Three Paths Forward\n\n"
+                + "A short guide for property owners who want a clear answer before a deadline decides for them.\n\n"
+                + "## Who this guide is for\n"
+                + "Owners who have **inherited a property**, fallen behind on taxes, or simply want to know their options.\n\n"
+                + "## Path one: sell directly\n"
+                + "- A fair cash offer within a week\n- No repairs, no showings\n- You choose the closing date\n\n"
+                + "## Path two: refinance and keep it\n"
+                + "1. Gather the last two years of statements\n2. Ask for a written payoff figure\n3. Compare two lenders\n\n"
+                + "## Path three: list with an agent\n"
+                + "Best when there is time to prepare the property and wait for the right buyer.\n\n"
+                + "---\n\n"
+                + "## Next step\n"
+                + "Reply to our email or call us for a free, no-pressure conversation about which path fits you.";
+    }
+
+    /** Demo landing page in the layout the landing page panel reads. */
+    private String landingPage() {
+        return "Subject: A clear answer for your property, in one call\n"
+                + "Preview: What we do, who we help, and what happens next.\n"
+                + "Headline: Know your options before the deadline does\n"
+                + "Subheadline: Plain-English help for owners who want a fair, fast decision.\n\n"
+                + "## What we do\n"
+                + "We look at your situation, explain every option side by side, and help you pick the one that fits.\n\n"
+                + "## Who we help\n"
+                + "- Owners who inherited a property\n- Families behind on taxes\n- Anyone who wants a second opinion\n\n"
+                + "## Why people choose us\n"
+                + "**No pressure, no fees to talk.** You get a written summary you can keep, whatever you decide.\n\n"
+                + "## What happens next\n"
+                + "A short call, a written summary within a day, and a decision on your schedule.\n\n"
+                + "Button: Book a free call";
+    }
+
+    /** Demo blog post with a title, a description and sections. */
+    private String blogPost() {
+        return "# Three questions to ask before you sell an inherited home\n"
+                + "Description: What to check first when a property comes to you, and how to avoid the most common costly mistake.\n\n"
+                + "Inheriting a home is rarely simple. Before you decide anything, these three questions save time and money.\n\n"
+                + "## 1. Who is on the title?\n"
+                + "Until the title is in your name, you can't sell. Start with the county records.\n\n"
+                + "## 2. What is owed on it?\n"
+                + "- Property taxes\n- Any mortgage or liens\n- Utilities and insurance\n\n"
+                + "## 3. What do you want from it?\n"
+                + "Keep, rent or sell: each has a different timeline. **Write down your goal first.**\n\n"
+                + "## Next step\n"
+                + "If you'd like a second opinion, we're happy to talk it through, with no pressure.";
     }
 
     private String genericAsset(String kind) {

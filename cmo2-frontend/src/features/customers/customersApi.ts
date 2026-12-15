@@ -36,6 +36,20 @@ export async function updateCustomerProfile(companyId: number, input: CustomerPr
   return (await api.put<CustomerProfile>(`/api/companies/${companyId}/profile`, input)).data
 }
 
+export async function uploadCustomerLogo(companyId: number, file: File): Promise<CustomerProfile> {
+  const form = new FormData()
+  form.append('file', file)
+  return (await api.post<CustomerProfile>(`/api/companies/${companyId}/profile/logo`, form)).data
+}
+
+export async function removeCustomerLogo(companyId: number): Promise<CustomerProfile> {
+  return (await api.delete<CustomerProfile>(`/api/companies/${companyId}/profile/logo`)).data
+}
+
+export async function saveCustomerAvatar(companyId: number, content: string): Promise<CustomerProfile> {
+  return (await api.put<CustomerProfile>(`/api/companies/${companyId}/profile/avatar`, { content })).data
+}
+
 export async function getIdentityBlock(companyId: number): Promise<IdentityPreview> {
   return (await api.get<IdentityPreview>(`/api/companies/${companyId}/identity`)).data
 }

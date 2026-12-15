@@ -48,6 +48,8 @@ class GhlGatewayTest {
         assertThat(GhlGateway.versionFor("/saas/locations")).isEqualTo("v3");
         assertThat(GhlGateway.versionFor("/locations/loc1")).isEqualTo("2021-07-28");
         assertThat(GhlGateway.versionFor("/contacts/")).isEqualTo("2021-07-28");
+        assertThat(GhlGateway.versionFor("/blogs/posts")).isEqualTo("2021-07-28");
+        assertThat(GhlGateway.versionFor("/medias/upload-file")).isEqualTo("2021-07-28");
     }
 
     @Test

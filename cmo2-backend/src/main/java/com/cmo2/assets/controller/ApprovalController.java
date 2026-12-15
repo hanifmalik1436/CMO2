@@ -6,6 +6,7 @@ import com.cmo2.assets.dto.AssetDtos.AssetResponse;
 import com.cmo2.assets.dto.AssetDtos.EditContentRequest;
 import com.cmo2.assets.dto.AssetDtos.RejectRequest;
 import com.cmo2.assets.dto.AssetDtos.SocialAccountsResponse;
+import com.cmo2.assets.dto.AssetDtos.SplitResponse;
 import com.cmo2.assets.service.ApprovalService;
 import com.cmo2.assets.service.Deployer;
 import io.swagger.v3.oas.annotations.Operation;
@@ -58,6 +59,12 @@ public class ApprovalController {
     @Operation(summary = "Reject a draft; it never leaves CMO²")
     public AssetResponse reject(@PathVariable Long assetId, @Valid @RequestBody RejectRequest request) {
         return approvals.reject(assetId, request.reason());
+    }
+
+    @PostMapping("/assets/{assetId}/split-emails")
+    @Operation(summary = "Turn an email sequence into one Email draft per email, each waiting for approval")
+    public SplitResponse splitEmails(@PathVariable Long assetId) {
+        return approvals.splitSequence(assetId);
     }
 
     @GetMapping("/companies/{companyId}/social-accounts")

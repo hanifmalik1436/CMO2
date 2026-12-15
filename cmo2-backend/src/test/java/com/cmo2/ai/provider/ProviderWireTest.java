@@ -126,6 +126,24 @@ class ProviderWireTest {
         assertThatThrownBy(() -> provider.generate(req, "gpt-5")).isInstanceOf(ApiException.class).hasMessageContaining("API key was rejected");
     }
 
+    @Test
+    void openAiErrorsCarryOpenAisOwnReasonAndTheModel() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://openai.test/v1");
+        MockRestServiceServer mock = MockRestServiceServer.bindTo(builder).build();
+        mock.expect(requestTo("https://openai.test/v1/chat/completions")).andRespond(withStatus(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"error\":{\"message\":\"The model `gpt-5-mini` does not exist\\nor you do not have access to it.\",\"code\":\"model_not_found\"}}"));
+        mock.expect(requestTo("https://openai.test/v1/chat/completions")).andRespond(withStatus(HttpStatus.NOT_FOUND)
+                .body("<html>not json</html>"));
+        OpenAiProvider provider = new OpenAiProvider("sk-test", builder);
+        AiRequest req = new AiRequest(null, "x", AiModelTier.TRANSLATION, "TRANSLATION", 100);
+
+        assertThatThrownBy(() -> provider.generate(req, "gpt-5-mini")).isInstanceOf(ApiException.class)
+                .hasMessage("OpenAI returned 404 for model gpt-5-mini: The model `gpt-5-mini` does not exist or you do not have access to it.");
+        assertThatThrownBy(() -> provider.generate(req, "gpt-5-mini")).isInstanceOf(ApiException.class)
+                .hasMessage("OpenAI returned 404 for model gpt-5-mini");
+    }
+
     // ---- Anthropic (real SDK against a local fake API) -------------------------------------
 
     private String startFakeAnthropic(String responseBody, AtomicReference<JsonNode> body, AtomicReference<String> beta)

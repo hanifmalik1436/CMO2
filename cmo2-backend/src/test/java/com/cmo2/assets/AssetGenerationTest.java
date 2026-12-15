@@ -99,14 +99,13 @@ class AssetGenerationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"));
 
-        // Deploy the approved English asset to GoHighLevel (demo connector accepts it).
+        // A sequence isn't published as one piece: it's split into single emails, each sent from its email panel.
         mvc.perform(post("/api/assets/" + englishId + "/deploy")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"platform\":\"GOHIGHLEVEL\"}"))
-                .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.status").value("ACCEPTED"))
-                .andExpect(jsonPath("$.externalRef").isNotEmpty());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Split the sequence")));
     }
 
     @Test

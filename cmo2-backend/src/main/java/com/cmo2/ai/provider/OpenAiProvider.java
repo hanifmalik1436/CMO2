@@ -5,6 +5,7 @@ import com.cmo2.ai.AiMessages.AiResult;
 import com.cmo2.ai.JsonSchemas;
 import com.cmo2.shared.exceptions.ApiException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
@@ -69,7 +70,7 @@ public class OpenAiProvider implements AiProvider {
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
             throw new ApiException(status == 429 ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_GATEWAY,
-                    "OpenAI returned " + status + (status == 401 ? ": the API key was rejected" : ""));
+                    "OpenAI returned " + status + " for model " + modelId + reason(e));
         } catch (Exception e) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not reach OpenAI: " + e.getMessage());
         }
@@ -118,7 +119,7 @@ public class OpenAiProvider implements AiProvider {
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
             throw new ApiException(status == 429 ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_GATEWAY,
-                    "OpenAI couldn't transcribe the audio (" + status + (status == 401 ? ": the API key was rejected" : "") + ")");
+                    "OpenAI couldn't transcribe the audio (" + status + reason(e) + ")");
         } catch (Exception e) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not reach OpenAI: " + e.getMessage());
         }
@@ -157,5 +158,26 @@ public class OpenAiProvider implements AiProvider {
     static String schemaName(String kind) {
         String name = (kind == null || kind.isBlank() ? "answer" : kind).replaceAll("[^A-Za-z0-9_-]", "_");
         return name.length() <= 64 ? name : name.substring(0, 64);
+    }
+
+    /**
+     * OpenAI's own explanation from an error response ({@code error.message}, e.g. "The model
+     * `gpt-5` does not exist or you do not have access to it."), flattened and shortened.
+     */
+    private static final ObjectMapper ERROR_JSON = new ObjectMapper();
+
+    static String reason(RestClientResponseException e) {
+        String message = null;
+        try {
+            JsonNode body = ERROR_JSON.readTree(e.getResponseBodyAsString());
+            message = body == null ? null : body.path("error").path("message").asText(null);
+        } catch (Exception ignored) {
+            // not JSON: fall back to the status alone
+        }
+        if (message == null || message.isBlank()) {
+            return e.getStatusCode().value() == 401 ? ": the API key was rejected" : "";
+        }
+        String flat = message.replaceAll("\\s+", " ").strip();
+        return ": " + (flat.length() > 300 ? flat.substring(0, 300) + "…" : flat);
     }
 }

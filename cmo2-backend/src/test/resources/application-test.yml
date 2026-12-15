@@ -54,6 +54,10 @@ cmo2:
     api-key: ""
     openai:
       api-key: ""
+    route:                   # explicit routes would beat provider: stub
+      strategy: ""
+      generation: ""
+      translation: ""
   ghl:
     mode: agency
   studio:

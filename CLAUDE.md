@@ -34,7 +34,7 @@ It is not a self-serve SaaS: there is no public sign-up (`CMO2_SELF_REGISTRATION
 | Layer | Choice |
 |---|---|
 | Backend | Java 17, Spring Boot 3.3.5, Spring Security 6 (JWT), Spring Data JPA / Hibernate 6 |
-| Database | MySQL 8 with **Flyway** (`V1`–`V20`); tests run on **H2** |
+| Database | MySQL 8 with **Flyway** (`V1`–`V25`); tests run on **H2** |
 | Scheduling | **Quartz** (JDBC job store in MySQL, in-memory in tests); Spring `@Scheduled` for syncs and sweeps |
 | Real-time | Spring WebSocket / STOMP (loop progress) |
 | AI | Anthropic Java SDK 2.34 (Claude); OpenAI Chat Completions over `RestClient`; both behind `AiService` |
@@ -59,6 +59,7 @@ Don't add microservices, a message broker or global "services" folders.
 | `auth` | login, register (first user only), refresh, team/invites, roles |
 | `tenancy` | tenants, companies (customers), timezone |
 | `customers` | customer profile, GHL facts, versioned **brand canon** (owner-approved), **identity block** for every AI call |
+| `avatars` | **Avatar Lab**: reviews → customer avatar attempts; a saved one becomes the profile's `avatar`, part of the identity block |
 | `integrations` | `gohighlevel/` (`GhlGateway`, OAuth, agency, `GhlLocationReader`, `GhlSocialPlanner`, `GhlCustomValues`, `capability/`), sync, webhooks |
 | `analytics` | KPI snapshots, **daily rollups**, week-over-week trends, forecast / what-if |
 | `assets` | generation (EN + ES), **approvals**, publishing (`Deployer`), asset activity |
@@ -98,7 +99,7 @@ Frontend features mirror backend modules.
      git-ignored.
 4. **Webhooks are verified before they're trusted**: GHL with Ed25519 (`X-GHL-Signature`), Stripe
    with its signing secret. They are persisted raw to `webhook_events`.
-5. **Schema changes only through Flyway.** The next migration is **`V21__…sql`**. Hibernate runs
+5. **Schema changes only through Flyway.** The next migration is **`V26__…sql`**. Hibernate runs
    with `ddl-auto=validate`, and tests build the schema from entities, so entity mappings must match
    the SQL exactly:
    - use `@Column(columnDefinition = "LONGTEXT")`, never `@Lob`
@@ -109,7 +110,7 @@ Frontend features mirror backend modules.
    - Open an `AiCallScope` (`forCompany` / `forStage`) so the call is recorded against the
      customer and counted in its monthly budget.
    - Put prompts in `PromptRegistry`.
-   - The customer's identity block (profile facts + approved canon) goes in the request's
+   - The customer's identity block (profile facts + avatar + approved canon) goes in the request's
      `context` (`AiRequest.withContext`), never concatenated into the system prompt. Providers put
      it first and mark it for prompt caching, so it must hold nothing that changes per call:
      figures, memory, dates and per-task text go in the user prompt (`figuresBlock` is separate
@@ -252,7 +253,7 @@ npm run dev              # http://localhost:5173
 
 | Service | Use |
 |---|---|
-| GoHighLevel | Agency OAuth app (Agency Pro), sub-account figures, Social Planner posts, custom values. Email waits on `docs/spikes/2026-10-28-ghl-email-spike.md`. |
+| GoHighLevel | Agency OAuth app (Agency Pro), sub-account figures, Social Planner posts, custom values, and **email**: approved emails become GHL email templates and/or one Conversations email per contact with a chosen tag (no public bulk-campaign API; see `docs/spikes/2026-10-28-ghl-email-spike.md`). eBook PDFs and customer logos go to the sub-account's media library. Approved **blog posts** are published, scheduled or saved as drafts in the sub-account's GHL blog. **Landing pages** are emailed like emails, and as a web page are either pasted into a funnel page's custom-code element or uploaded to media as a PDF (GHL has no API to create funnel pages, and its media library refuses `.html` files). Needs the scopes listed in `.env.example`. |
 | AI | Anthropic Claude (strategy and planning), OpenAI (drafts and translation), routed by `AiRouter`, overridable per tier (`CMO2_AI_ROUTE_*`). |
 | Owner's workspace tools | Notion, Confluence, Linear, Slack: the owner's own accounts, connected in Settings → Workspace tools. |
 | Legacy | Stripe (billing for CMO² itself) and SMTP mail (invites, alerts). |

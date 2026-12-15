@@ -2,6 +2,8 @@ package com.cmo2.assets.domain;
 
 /** Generated content types. The last three come from the Content Studio. */
 public enum AssetType {
+    /** One email: subject, preview line, body and a button; can be sent through GoHighLevel. */
+    EMAIL("Email"),
     EMAIL_SEQUENCE("Email Sequence"),
     EBOOK("eBook"),
     BLOG_POST("Blog Post"),

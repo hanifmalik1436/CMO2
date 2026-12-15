@@ -29,6 +29,13 @@ public class CustomerProfile extends BaseTenantEntity {
     @Column(length = 1000)
     private String audience;
 
+    /** Who the business sells to, in full: saved from the Avatar Lab or written by the owner. */
+    @Column(columnDefinition = "LONGTEXT")
+    private String avatar;
+
+    @Column(name = "avatar_updated_at")
+    private Instant avatarUpdatedAt;
+
     @Column(name = "banned_topics", length = 1000)
     private String bannedTopics;
 
@@ -56,4 +63,11 @@ public class CustomerProfile extends BaseTenantEntity {
 
     @Column(name = "facts_synced_at")
     private Instant factsSyncedAt;
+
+    /** The customer's logo in their GHL media, uploaded by the owner; used in landing pages, emails and blog posts. */
+    @Column(name = "logo_url", length = 2048)
+    private String logoUrl;
+
+    @Column(name = "logo_name", length = 255)
+    private String logoName;
 }

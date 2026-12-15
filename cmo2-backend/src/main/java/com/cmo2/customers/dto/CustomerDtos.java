@@ -28,8 +28,15 @@ public final class CustomerDtos {
             String phone,
             String email,
             List<String> socialChannels,
-            Instant factsSyncedAt
+            Instant factsSyncedAt,
+            String avatar,
+            Instant avatarUpdatedAt,
+            String logoUrl,
+            String logoName
     ) {}
+
+    /** The customer avatar; blank clears it. Kept apart from the profile form, which clears what it doesn't send. */
+    public record SaveAvatarRequest(@Size(max = 25_000) String content) {}
 
     /** Everything the owner can edit about a customer. Blank optional fields clear them. */
     public record UpdateProfileRequest(

@@ -127,9 +127,16 @@ public class GoHighLevelConnector implements PlatformConnector {
         }
         // Live social posts are scheduled by the approval flow through GhlSocialPlanner, which needs
         // the approval and the chosen accounts; nothing else has a live GHL destination yet.
-        return new DeployResult(false, null, "SOCIAL_MEDIA".equals(request.assetType())
-                ? "Publish approved social posts from the approval queue"
-                : "Only social posts can be published to GoHighLevel so far; email waits on the email spike");
+        String type = request.assetType();
+        String message = switch (type == null ? "" : type) {
+            case "SOCIAL_MEDIA" -> "Publish approved social posts from the approval queue";
+            case "EMAIL" -> "Send emails from the email panel in the approval queue";
+            case "LANDING_PAGE" -> "Use the landing page panel in the approval queue";
+            case "BLOG_POST" -> "Use the blog panel in the approval queue";
+            case "EMAIL_SEQUENCE" -> "Split the sequence into single emails (Approvals → Split into emails), then send each from its email panel";
+            default -> "GoHighLevel can't publish this kind of draft; copy the approved text into GHL";
+        };
+        return new DeployResult(false, null, message);
     }
 
     /** True when these credentials reach a real sub-account (never for demo keys). */
