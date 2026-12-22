@@ -138,10 +138,15 @@ class ContentStudioLiveRoutingTest {
 
         AiRequest draftAsk = openAiAsked.get(0);
         assertThat(draftAsk.kind()).isEqualTo("STUDIO:LINKEDIN_POST");
-        assertThat(draftAsk.systemPrompt())
+        // The system prompt is the same for every format, so the material after it can be cached for the
+        // whole batch; the LinkedIn agent's own role and rules follow the material.
+        assertThat(draftAsk.systemPrompt()).doesNotContain("LinkedIn");
+        assertThat(draftAsk.userPrompt())
                 .contains("You are the LinkedIn specialist")
-                .contains("before 'see more'")          // the LinkedIn agent's own instructions
+                .contains("before 'see more'")
                 .contains("Never exceed 3000 characters");
+        assertThat(draftAsk.userPrompt().indexOf("DATA: ")).isLessThan(draftAsk.userPrompt().indexOf("You are the LinkedIn specialist"));
+        assertThat(draftAsk.userBlocks().get(0)).startsWith("DATA: ").doesNotContain("LinkedIn specialist");
         // The same customer context opens both calls, so the providers can cache it.
         assertThat(draftAsk.context()).isEqualTo(ideasAsk.context());
         assertThat(draftAsk.userPrompt()).contains("Title: Quotes stall because they show cost, not savings");

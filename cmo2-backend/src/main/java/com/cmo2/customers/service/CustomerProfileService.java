@@ -75,9 +75,15 @@ public class CustomerProfileService {
         p.setAudience(blankToNull(req.audience()));
         p.setBannedTopics(blankToNull(req.bannedTopics()));
         p.setNotes(blankToNull(req.notes()));
+        boolean spanishBefore = p.isSpanishCopies();
+        if (req.spanishCopies() != null) p.setSpanishCopies(req.spanishCopies());
         p = profiles.save(p);
 
         audit.record("CUSTOMER_PROFILE_UPDATED", "Company", String.valueOf(companyId), company.getName());
+        if (spanishBefore != p.isSpanishCopies()) {
+            audit.record("CUSTOMER_SPANISH_COPIES_" + (p.isSpanishCopies() ? "ON" : "OFF"), "Company",
+                    String.valueOf(companyId), company.getName());
+        }
         return toResponse(company, p);
     }
 
@@ -205,7 +211,17 @@ public class CustomerProfileService {
                 p == null ? null : p.getAvatar(),
                 p == null ? null : p.getAvatarUpdatedAt(),
                 p == null ? null : p.getLogoUrl(),
-                p == null ? null : p.getLogoName());
+                p == null ? null : p.getLogoName(),
+                p == null || p.isSpanishCopies());
+    }
+
+    /**
+     * Internal (asset generation, including Strange Loop and Content Studio threads): whether this
+     * customer's approved drafts get a Spanish copy. True when the customer has no profile yet.
+     */
+    @Transactional(readOnly = true)
+    public boolean spanishCopies(Long tenantId, Long companyId) {
+        return profiles.findByTenantIdAndCompanyId(tenantId, companyId).map(CustomerProfile::isSpanishCopies).orElse(true);
     }
 
     private static String keep(String current, String incoming, int max) {

@@ -107,8 +107,11 @@ class ApprovalFlowTest {
         MvcResult res = mvc.perform(post("/api/companies/" + companyId + "/assets").header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"SOCIAL_MEDIA\",\"brief\":\"Spring roof checks\"}"))
                 .andExpect(status().isCreated()).andReturn();
-        JsonNode body = json.readTree(res.getResponse().getContentAsString());
-        return new long[] {body.get("english").get("id").asLong(), body.get("spanish").get("id").asLong()};
+        long english = json.readTree(res.getResponse().getContentAsString()).get("english").get("id").asLong();
+        // The Spanish copy is normally written on approval; ask for it now so both wait together.
+        MvcResult es = mvc.perform(post("/api/assets/" + english + "/translate").header("Authorization", "Bearer " + token))
+                .andExpect(status().isCreated()).andReturn();
+        return new long[] {english, json.readTree(es.getResponse().getContentAsString()).get("id").asLong()};
     }
 
     private MvcResult publish(String token, long assetId, String extra) throws Exception {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
@@ -9,7 +9,8 @@ import {
   approveAsset, assetBody, editAssetContent, listApprovals, listSocialAccounts, publishAsset, rejectAsset,
   splitEmailSequence, splitInto,
 } from './assetsApi'
-import type { ApprovalItem, AssetStatus, Company, SocialAccounts, StudioFormat } from '../../lib/types'
+import type { ApprovalItem, Asset, AssetStatus, Company, SocialAccounts, StudioFormat } from '../../lib/types'
+import { spanishOnApproval } from './draftGroups'
 import { listStudioFormats } from '../studio/studioApi'
 import EmailPanel, { EbookPanel, EmailHeader } from './EmailPanel'
 import LandingPanel from './LandingPanel'
@@ -26,6 +27,8 @@ export default function ApprovalsPage() {
   const [params, setParams] = useSearchParams()
   const companyId = params.get('companyId') ? Number(params.get('companyId')) : undefined
   const status = (params.get('status') as AssetStatus | null) ?? 'PENDING_APPROVAL'
+  // Opened from the Asset Generator: show just that draft (and its Spanish copy).
+  const assetId = params.get('asset') ? Number(params.get('asset')) : null
   const setParam = (key: string, value?: string) => {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
@@ -34,10 +37,26 @@ export default function ApprovalsPage() {
   }
 
   const companies = useQuery<Company[]>({ queryKey: ['companies'], queryFn: listCompanies })
+  // After approving an English draft, its Spanish copy is written in the background: refresh for a
+  // minute so it appears under Waiting without a reload.
+  const [translatingUntil, setTranslatingUntil] = useState<number | null>(null)
   const queue = useQuery<ApprovalItem[]>({
     queryKey: ['approvals', companyId ?? 'all', status],
     queryFn: () => listApprovals({ companyId, status }),
+    refetchInterval: () => (translatingUntil != null && Date.now() < translatingUntil ? 4000 : false),
   })
+  const onApproved = (a: Asset) => {
+    if (a.language === 'EN' && a.parentAssetId == null && spanishOnApproval(a)) setTranslatingUntil(Date.now() + 60_000)
+  }
+  useEffect(() => {
+    if (translatingUntil == null) return
+    const t = setTimeout(() => setTranslatingUntil(null), Math.max(0, translatingUntil - Date.now()))
+    return () => clearTimeout(t)
+  }, [translatingUntil])
+  const translating = translatingUntil != null
+
+  const shown = (queue.data ?? []).filter((item) =>
+    assetId == null || item.asset.id === assetId || item.asset.parentAssetId === assetId)
 
   return (
     <div>
@@ -54,7 +73,13 @@ export default function ApprovalsPage() {
             {TABS.map((t) => (
               <button
                 key={t.status}
-                onClick={() => setParam('status', t.status === 'PENDING_APPROVAL' ? undefined : t.status)}
+                onClick={() => {
+                  const next = new URLSearchParams(params)
+                  if (t.status === 'PENDING_APPROVAL') next.delete('status')
+                  else next.set('status', t.status)
+                  next.delete('asset')
+                  setParams(next, { replace: true })
+                }}
                 className={`rounded px-3 py-1 ${status === t.status ? 'bg-brand text-white' : 'text-gray-400'}`}
               >
                 {t.label}
@@ -75,6 +100,20 @@ export default function ApprovalsPage() {
         {queue.isError && (
           <GlassCard><p className="text-sm text-red-300">{apiErrorMessage(queue.error, 'Could not load drafts')}</p></GlassCard>
         )}
+        {assetId != null && queue.data && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand/30 bg-brand/10 px-3 py-2 text-sm text-gray-200">
+            {shown.length > 0
+              ? 'Showing the draft you opened from the Asset Generator.'
+              : `That draft isn't under ${TABS.find((t) => t.status === status)?.label ?? status} any more.`}
+            <button className="text-brand-glow underline" onClick={() => setParam('asset')}>Show all</button>
+          </div>
+        )}
+        {translating && (
+          <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
+            Approved. The Spanish copy is being written from the approved text and will appear under Waiting in a moment.
+            <button className="underline" onClick={() => setTranslatingUntil(null)}>Dismiss</button>
+          </div>
+        )}
         {queue.data && queue.data.length === 0 && (
           <GlassCard>
             <p className="py-8 text-center text-sm text-gray-400">
@@ -83,14 +122,14 @@ export default function ApprovalsPage() {
           </GlassCard>
         )}
         <div className="space-y-4">
-          {(queue.data ?? []).map((item) => <DraftCard key={item.asset.id} item={item} />)}
+          {shown.map((item) => <DraftCard key={item.asset.id} item={item} onApproved={onApproved} />)}
         </div>
       </RequireRole>
     </div>
   )
 }
 
-function DraftCard({ item }: { item: ApprovalItem }) {
+function DraftCard({ item, onApproved }: { item: ApprovalItem; onApproved: (asset: Asset) => void }) {
   const qc = useQueryClient()
   const a = item.asset
   const format = useFormat(a.contentFormat)
@@ -109,7 +148,7 @@ function DraftCard({ item }: { item: ApprovalItem }) {
       if (edited) await editAssetContent(a.id, text)
       return approveAsset(a.id)
     },
-    onSuccess: refresh,
+    onSuccess: (approved) => { onApproved(approved); refresh() },
     onError: fail('Could not approve'),
   })
   const reject = useMutation({ mutationFn: () => rejectAsset(a.id, reason.trim()), onSuccess: refresh, onError: fail('Could not reject') })

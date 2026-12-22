@@ -295,7 +295,8 @@ export interface LoopIteration {
 export interface LoopStageRun {
   stageNo: number
   stageName: string
-  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+  /** WAITING_AI: paused until the Batch API answers (scheduled cycles). */
+  status: 'PENDING' | 'RUNNING' | 'WAITING_AI' | 'COMPLETED' | 'FAILED'
   progressPct: number
   dataJson: string | null
   startedAt: string | null
@@ -544,6 +545,7 @@ export interface LoopUpdate {
   type:
     | 'ITERATION_STARTED'
     | 'STAGE_STARTED'
+    | 'STAGE_WAITING'
     | 'STAGE_COMPLETED'
     | 'ITERATION_COMPLETED'
     | 'ITERATION_FAILED'
@@ -666,6 +668,8 @@ export interface CustomerProfile {
   /** The customer's logo in their GHL media; used in landing pages, emails and blog posts. */
   logoUrl: string | null
   logoName: string | null
+  /** Approved drafts get a Spanish copy, written when the English draft is approved. */
+  spanishCopies: boolean
 }
 
 export type AvatarStep = 'AVATAR' | 'MARKET' | 'PAINS' | 'DAY'
@@ -707,6 +711,7 @@ export interface CustomerProfileInput {
   audience?: string
   bannedTopics?: string
   notes?: string
+  spanishCopies?: boolean
 }
 
 /** Last 7 days against the 7 before, as the backend computes it for the AI. */

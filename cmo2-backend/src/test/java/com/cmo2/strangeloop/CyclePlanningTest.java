@@ -142,20 +142,26 @@ class CyclePlanningTest {
                 .header("Authorization", "Bearer " + token)).andReturn());
         List<String> models = new ArrayList<>();
         calls.forEach(c -> models.add(c.get("model").asText() + "/" + c.get("kind").asText() + "/" + c.get("stage").asText()));
+        // No translation yet: the Spanish copy is written when the owner approves the draft.
         assertThat(models).containsExactlyInAnyOrder(
-                "claude-opus-5-5/CYCLE_PLAN/INNOVATION", "gpt-5/SOCIAL_MEDIA/INNOVATION", "gpt-5/TRANSLATION/INNOVATION");
+                "claude-opus-5-5/CYCLE_PLAN/INNOVATION", "gpt-5/SOCIAL_MEDIA/INNOVATION");
 
-        // The draft (and its translation) wait for approval; nothing was published.
+        // The draft waits for approval; nothing was published.
         JsonNode queue = read(mvc.perform(get("/api/approvals?companyId=" + company)
                 .header("Authorization", "Bearer " + token)).andReturn());
-        assertThat(queue).hasSize(2);
+        assertThat(queue).hasSize(1);
         assertThat(queue.get(0).get("asset").get("status").asText()).isEqualTo("PENDING_APPROVAL");
 
-        // With two drafts already waiting (the limit here), the next cycle plans but doesn't draft.
+        // One draft waiting is under the limit (two here), so the next cycle drafts again.
         JsonNode second = runCycle(token, company, 2);
-        assertThat(second.get("drafts").get("created")).isEmpty();
-        assertThat(second.get("drafts").get("skipped").asText()).contains("2 drafts are already waiting");
-        assertThat(claudeRequests.get(1).userPrompt()).contains("Drafts already waiting for the owner's approval: 2");
+        assertThat(second.get("drafts").get("created")).hasSize(1);
+        assertThat(claudeRequests.get(1).userPrompt()).contains("Drafts already waiting for the owner's approval: 1");
+
+        // With two drafts already waiting (the limit), the cycle after plans but doesn't draft.
+        JsonNode third = runCycle(token, company, 3);
+        assertThat(third.get("drafts").get("created")).isEmpty();
+        assertThat(third.get("drafts").get("skipped").asText()).contains("2 drafts are already waiting");
+        assertThat(claudeRequests.get(2).userPrompt()).contains("Drafts already waiting for the owner's approval: 2");
     }
 
     @Test

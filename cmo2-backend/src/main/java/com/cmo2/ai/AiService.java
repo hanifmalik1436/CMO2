@@ -34,6 +34,7 @@ public class AiService {
     private final CostGuard costGuard;
     private final TokenAccountant tokenAccountant;
     private final AiInteractionRecorder interactions;
+    private final AiBatchCalls batchCalls;
     private final long companyMonthlyCeiling;
     private final ObjectMapper json = new ObjectMapper();
 
@@ -41,28 +42,63 @@ public class AiService {
                      CostGuard costGuard,
                      TokenAccountant tokenAccountant,
                      AiInteractionRecorder interactions,
+                     AiBatchCalls batchCalls,
                      @Value("${cmo2.ai.company-monthly-token-ceiling:2000000}") long companyMonthlyCeiling) {
         this.router = router;
         this.costGuard = costGuard;
         this.tokenAccountant = tokenAccountant;
         this.interactions = interactions;
+        this.batchCalls = batchCalls;
         this.companyMonthlyCeiling = companyMonthlyCeiling;
     }
 
     /**
      * Budget-checked, metered AI generation. Must be called within a tenant context.
+     *
+     * <p>In a stage of a scheduled Strange Loop cycle, strategy calls go through the provider's Batch
+     * API ({@link AiBatchCalls}): the first time, the request is submitted and this throws
+     * {@link AiDeferredException} so the cycle pauses; when the stage runs again after the answer
+     * arrives, the same call returns it. If the Batch API fails, the call is made live.
      */
     public AiResult generate(AiRequest request) {
         AiCallScope.Scope scope = AiCallScope.current();
+        Route route = router.route(request.tier());
+
+        if (batchCalls.applies(scope, request, route)) {
+            int callNo = scope.nextBatchCall();
+            AiBatchCalls.Lookup found = batchCalls.lookup(scope, callNo);
+            switch (found.state()) {
+                case READY -> {
+                    // Already paid for and within budget when it was sent: only metered the first time it's used.
+                    if (found.firstUse()) meter(request, found.result(), scope, route);
+                    return found.result();
+                }
+                case WAITING -> throw new AiDeferredException(scope.iterationId(),
+                        request.kind() + " is waiting for the Batch API");
+                case NONE -> {
+                    assertWithinBudgets(scope);
+                    if (batchCalls.submit(scope, callNo, request, route)) {
+                        throw new AiDeferredException(scope.iterationId(), request.kind() + " was sent to the Batch API");
+                    }
+                }
+                case FAILED -> { /* asked live below */ }
+            }
+        }
+
+        assertWithinBudgets(scope);
+        AiResult result = route.provider().generate(request, route.model());
+        meter(request, result, scope, route);
+        return result;
+    }
+
+    private void assertWithinBudgets(AiCallScope.Scope scope) {
         costGuard.assertWithinBudget();
         if (scope.companyId() != null) {
             assertCompanyWithinBudget(scope.companyId());
         }
+    }
 
-        Route route = router.route(request.tier());
-
-        AiResult result = route.provider().generate(request, route.model());
-
+    private void meter(AiRequest request, AiResult result, AiCallScope.Scope scope, Route route) {
         tokenAccountant.record(result.budgetTokens());
         try {
             interactions.record(request, result, scope);
@@ -72,7 +108,6 @@ public class AiService {
         log.debug("AI call: provider={} tier={} model={} tokens={} cacheRead={} cacheWrite={}",
                 route.provider().name(), request.tier(), result.model(), result.totalTokens(),
                 result.cacheReadTokens(), result.cacheWriteTokens());
-        return result;
     }
 
     /**
@@ -115,7 +150,7 @@ public class AiService {
         String problem = null;
         for (int attempt = 1; attempt <= JSON_ATTEMPTS; attempt++) {
             AiRequest r = problem == null ? structured : structured.withUserPrompt(request.userPrompt()
-                    + "\n\nYour previous answer was rejected (" + problem + "). Reply with JSON that matches the schema exactly.");
+                    + "\n\nYour previous answer was rejected (" + problem + "). Reply with JSON that matches the schema exactly.").withCacheBreaks(structured.cacheBreaks());
             AiResult result = generate(r);
             try {
                 JsonNode value = json.readTree(stripFences(result.text()));

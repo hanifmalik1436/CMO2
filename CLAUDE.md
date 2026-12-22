@@ -34,7 +34,7 @@ It is not a self-serve SaaS: there is no public sign-up (`CMO2_SELF_REGISTRATION
 | Layer | Choice |
 |---|---|
 | Backend | Java 17, Spring Boot 3.3.5, Spring Security 6 (JWT), Spring Data JPA / Hibernate 6 |
-| Database | MySQL 8 with **Flyway** (`V1`–`V25`); tests run on **H2** |
+| Database | MySQL 8 with **Flyway** (`V1`–`V26`); tests run on **H2** |
 | Scheduling | **Quartz** (JDBC job store in MySQL, in-memory in tests); Spring `@Scheduled` for syncs and sweeps |
 | Real-time | Spring WebSocket / STOMP (loop progress) |
 | AI | Anthropic Java SDK 2.34 (Claude); OpenAI Chat Completions over `RestClient`; both behind `AiService` |
@@ -99,7 +99,7 @@ Frontend features mirror backend modules.
      git-ignored.
 4. **Webhooks are verified before they're trusted**: GHL with Ed25519 (`X-GHL-Signature`), Stripe
    with its signing secret. They are persisted raw to `webhook_events`.
-5. **Schema changes only through Flyway.** The next migration is **`V26__…sql`**. Hibernate runs
+5. **Schema changes only through Flyway.** The next migration is **`V27__…sql`**. Hibernate runs
    with `ddl-auto=validate`, and tests build the schema from entities, so entity mappings must match
    the SQL exactly:
    - use `@Column(columnDefinition = "LONGTEXT")`, never `@Lob`
@@ -144,6 +144,12 @@ Frontend features mirror backend modules.
 
   Examples: `CustomerFactsSyncedEvent`, `AssetReviewedEvent` / `AssetPublishedEvent` (they drive
   experiments), `CompanyTimezoneChangedEvent` (moves the Quartz trigger).
+- **Batch API for scheduled cycles:** in a SCHEDULED cycle, STRATEGY-tier Claude calls go to Anthropic's
+  Message Batches API (`AiBatchCalls`, table `ai_batch_calls`, keyed by iteration, stage and call number).
+  `AiService` throws `AiDeferredException`; `LoopRunner` marks the stage `WAITING_AI` and leaves the
+  iteration RUNNING. A poller publishes `AiBatchCallFinishedEvent`, `LoopBatchResumer` resubmits the cycle,
+  and the replayed stage gets the stored answer (metered on first use). A failed, expired or unsendable batch
+  falls back to a live call. Manual runs and OpenAI are always live, and stages must be safe to replay.
 - **Strange Loop run** (`LoopRunner`):
   - Boot (`CycleMemoryService.boot`) puts `memory` into `StageContext`.
   - Each stage runs inside `AiCallScope.forStage` and is persisted to `loop_stage_runs`.

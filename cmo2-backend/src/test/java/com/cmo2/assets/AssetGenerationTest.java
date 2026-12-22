@@ -56,7 +56,7 @@ class AssetGenerationTest {
         String token = register("asset.owner@example.com");
         long companyId = createCompany(token, "Acme");
 
-        // Generate EN + auto-translated ES.
+        // Generate EN; the Spanish copy is written once it's approved.
         MvcResult gen = mvc.perform(post("/api/companies/" + companyId + "/assets")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -64,8 +64,7 @@ class AssetGenerationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.english.language").value("EN"))
                 .andExpect(jsonPath("$.english.status").value("PENDING_APPROVAL"))
-                .andExpect(jsonPath("$.spanish.status").value("PENDING_APPROVAL"))
-                .andExpect(jsonPath("$.spanish.language").value("ES"))
+                .andExpect(jsonPath("$.spanish").isEmpty())
                 .andReturn();
         JsonNode body = json.readTree(gen.getResponse().getContentAsString());
         long englishId = body.get("english").get("id").asLong();

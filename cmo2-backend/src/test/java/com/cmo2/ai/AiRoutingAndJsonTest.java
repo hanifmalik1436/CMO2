@@ -87,7 +87,7 @@ class AiRoutingAndJsonTest {
 
     private AiService service(FakeProvider provider) {
         return new AiService(router("anthropic", List.of(stub, provider), "anthropic"),
-                mock(CostGuard.class), mock(TokenAccountant.class), mock(AiInteractionRecorder.class), 0);
+                mock(CostGuard.class), mock(TokenAccountant.class), mock(AiInteractionRecorder.class), mock(AiBatchCalls.class), 0);
     }
 
     private static AiRequest request() {

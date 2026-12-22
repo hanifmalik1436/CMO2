@@ -82,6 +82,16 @@ public class LoopPersistenceService {
         return stageRepo.save(run).getId();
     }
 
+    /** The stage paused for a batched AI call: the cycle stays RUNNING and resumes at this stage. */
+    @Transactional
+    public void waitStage(Long stageRunId) {
+        LoopStageRun run = stageRepo.findById(stageRunId)
+                .orElseThrow(() -> ApiException.notFound("Stage run not found"));
+        run.setStatus(StageStatus.WAITING_AI);
+        run.setProgressPct(50);
+        stageRepo.save(run);
+    }
+
     @Transactional
     public void completeStage(Long stageRunId, Map<String, Object> data) {
         LoopStageRun run = stageRepo.findById(stageRunId)
