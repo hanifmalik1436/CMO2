@@ -35,6 +35,14 @@ public class LoopEventBroadcaster {
                 "Stage " + stageNo + " running", Instant.now());
     }
 
+    /** The stage sent its AI call through the Batch API and resumes when the answer arrives. */
+    public LoopUpdate stageWaiting(Long iterationId, Long companyId, int iterationNo,
+                                   int stageNo, String stageName, int overallPct) {
+        return new LoopUpdate("STAGE_WAITING", iterationId, companyId, iterationNo,
+                stageNo, stageName, "WAITING_AI", "RUNNING", overallPct,
+                "Stage " + stageNo + " is waiting for the AI's answer (Batch API, half price)", Instant.now());
+    }
+
     public LoopUpdate stageCompleted(Long iterationId, Long companyId, int iterationNo,
                                      int stageNo, String stageName, int overallPct) {
         return new LoopUpdate("STAGE_COMPLETED", iterationId, companyId, iterationNo,

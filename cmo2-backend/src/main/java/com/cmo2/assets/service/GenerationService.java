@@ -14,6 +14,7 @@ import com.cmo2.assets.dto.AssetDtos.GenerateResponse;
 import com.cmo2.assets.events.AssetGeneratedEvent;
 import com.cmo2.assets.repository.AssetRepository;
 import com.cmo2.customers.service.CustomerIdentityService;
+import com.cmo2.customers.service.CustomerProfileService;
 import com.cmo2.shared.audit.AuditService;
 import com.cmo2.shared.exceptions.ApiException;
 import com.cmo2.shared.security.TenantContext;
@@ -26,14 +27,17 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
 
 /**
- * The Phase 4 pipeline: generate (EN) → translate (ES) → versioned, deployable asset. A failed
- * translation keeps the English draft; {@link #translate} makes the Spanish copy later.
+ * The Phase 4 pipeline: generate (EN) → approve → translate (ES) → versioned, deployable asset.
+ * The Spanish copy is written when the English draft is approved ({@link #translateApproved}), so
+ * discarded drafts cost no translation and the copy includes the owner's edits; {@link #translate}
+ * makes it earlier on request.
  * Every call is budget-checked and metered through {@link AiService}; authorization is
  * enforced here; all reads are tenant-scoped.
  */
@@ -48,13 +52,14 @@ public class GenerationService {
     private final AuditService audit;
     private final ApplicationEventPublisher events;
     private final CustomerIdentityService identity;
+    private final CustomerProfileService profiles;
     private final ObjectMapper objectMapper;
     private static final Logger log = LoggerFactory.getLogger(GenerationService.class);
 
     public GenerationService(AiService aiService, PromptRegistry prompts, Translator translator,
                              AssetRepository assetRepository, CompanyRepository companyRepository,
                              AuditService audit, ApplicationEventPublisher events,
-                             CustomerIdentityService identity, ObjectMapper objectMapper) {
+                             CustomerIdentityService identity, CustomerProfileService profiles, ObjectMapper objectMapper) {
         this.aiService = aiService;
         this.prompts = prompts;
         this.translator = translator;
@@ -63,6 +68,7 @@ public class GenerationService {
         this.audit = audit;
         this.events = events;
         this.identity = identity;
+        this.profiles = profiles;
         this.objectMapper = objectMapper;
     }
 
@@ -94,8 +100,8 @@ public class GenerationService {
 
     /**
      * Internal (Content Studio batches run in the background with no signed-in user): writes one
-     * draft from a format agent's prompt, optionally with a Spanish copy. The caller holds the AI
-     * scope. The draft waits for approval like any other.
+     * draft from a format agent's prompt. With {@code translate}, its Spanish copy is written when it's
+     * approved. The caller holds the AI scope. The draft waits for approval like any other.
      */
     @Transactional
     public AssetResponse draftFromPrompt(Long companyId, AssetType type, String title, AiRequest request,
@@ -117,11 +123,8 @@ public class GenerationService {
         draft.setIdeaId(origin.ideaId());
         draft.setSuggestedPublishAt(origin.suggestedPublishAt());
         draft.setTokensUsed((int) Math.min(Integer.MAX_VALUE, result.totalTokens()));
-        draft.setContentJson(translator.toContentJson(draft.getTitle(), Language.EN, result.text(), result.model()));
+        draft.setContentJson(translator.toContentJson(draft.getTitle(), Language.EN, result.text(), result.model(), translate));
         draft = assetRepository.save(draft);
-        if (translate) {
-            translateOrExplain(draft, result.text());
-        }
         // No AssetGeneratedEvent per piece: a batch can make dozens, so it announces itself once.
         return AssetResponse.of(draft);
     }
@@ -144,35 +147,56 @@ public class GenerationService {
         english.setTitle(title);
         english.setVersion(1);
         english.setTokensUsed((int) Math.min(Integer.MAX_VALUE, enResult.totalTokens()));
-        english.setContentJson(translator.toContentJson(title, Language.EN, enResult.text(), enResult.model()));
+        boolean spanish = profiles.spanishCopies(company.getTenantId(), companyId);
+        english.setContentJson(translator.toContentJson(title, Language.EN, enResult.text(), enResult.model(), spanish));
         english = assetRepository.save(english);
-
-        Translated es = translateOrExplain(english, enResult.text());
 
         events.publishEvent(new AssetGeneratedEvent(
                 TenantContext.getTenantId(), companyId, english.getId(), type.name()));
         audit.record("ASSET_GENERATED", "Asset", String.valueOf(english.getId()),
-                type.displayName + (es.asset() != null ? " (EN+ES)" : " (EN; Spanish failed)") + " for company " + companyId);
+                type.displayName + (spanish ? " (EN; Spanish when approved)" : " (EN only)") + " for company " + companyId);
 
-        return new GenerateResponse(AssetResponse.of(english),
-                es.asset() == null ? null : AssetResponse.of(es.asset()), es.error());
+        return new GenerateResponse(AssetResponse.of(english), null, null);
     }
 
-    /** The Spanish copy, or why it couldn't be made. */
-    private record Translated(Asset asset, String error) {}
-
     /**
-     * Translates without losing the English draft: an AI failure (provider error, budget) is
-     * recorded and returned instead of thrown, so the draft can be translated again later.
+     * Internal (runs after an approval, on a background thread with the tenant bound): writes the
+     * Spanish copy of an approved English draft that asked for one, from its approved text. Does
+     * nothing when the draft didn't ask, the customer's Spanish copies are now off, the draft isn't
+     * approved, or it already has a Spanish copy. A failure
+     * (provider error, budget) is logged and audited; the copy can still be made with {@link #translate}.
      */
-    private Translated translateOrExplain(Asset english, String body) {
-        try {
-            return new Translated(translator.translateToSpanish(english, body), null);
-        } catch (ApiException e) {
-            log.warn("Spanish translation of asset {} failed: {}", english.getId(), e.getMessage());
-            audit.record("ASSET_TRANSLATION_FAILED", "Asset", String.valueOf(english.getId()), e.getMessage());
-            return new Translated(null, e.getMessage());
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = ApiException.class)
+    public void translateApproved(Long tenantId, Long assetId) {
+        Asset english = assetRepository.findById(assetId).filter(a -> tenantId.equals(a.getTenantId())).orElse(null);
+        if (english == null || !wantsSpanishOnApproval(english) || english.getStatus() != AssetStatus.APPROVED
+                || hasSpanish(english) || !profiles.spanishCopies(tenantId, english.getCompanyId())) {
+            return;
         }
+        try (AiCallScope scope = AiCallScope.forCompany(english.getCompanyId())) {
+            Asset spanish = translator.translateToSpanish(english, ApprovalService.body(english, objectMapper));
+            audit.record("ASSET_TRANSLATED", "Asset", String.valueOf(english.getId()),
+                    "Spanish copy " + spanish.getId() + " written on approval");
+        } catch (ApiException e) {
+            log.warn("Spanish translation of approved asset {} failed: {}", assetId, e.getMessage());
+            audit.record("ASSET_TRANSLATION_FAILED", "Asset", String.valueOf(assetId), e.getMessage());
+        }
+    }
+
+    /** True for an English original whose Spanish copy is written when it's approved. */
+    boolean wantsSpanishOnApproval(Asset asset) {
+        if (asset.getLanguage() != Language.EN || asset.getParentAssetId() != null || asset.getContentJson() == null) {
+            return false;
+        }
+        try {
+            return objectMapper.readTree(asset.getContentJson()).path(Translator.SPANISH_ON_APPROVAL).asBoolean(false);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean hasSpanish(Asset english) {
+        return assetRepository.findByParentAssetId(english.getId()).stream().anyMatch(a -> a.getLanguage() == Language.ES);
     }
 
     /**
@@ -191,9 +215,7 @@ public class GenerationService {
         if (english.getStatus() == AssetStatus.REJECTED) {
             throw ApiException.conflict("This draft was rejected");
         }
-        boolean hasSpanish = assetRepository.findByParentAssetId(english.getId()).stream()
-                .anyMatch(a -> a.getLanguage() == Language.ES);
-        if (hasSpanish) {
+        if (hasSpanish(english)) {
             throw ApiException.conflict("This draft already has a Spanish copy");
         }
         try (AiCallScope scope = AiCallScope.forCompany(english.getCompanyId())) {

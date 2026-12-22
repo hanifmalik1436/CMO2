@@ -1,9 +1,11 @@
 package com.cmo2.strangeloop.orchestrator;
 
 import com.cmo2.ai.AiCallScope;
+import com.cmo2.ai.AiDeferredException;
 import com.cmo2.shared.security.TenantContext;
 import com.cmo2.strangeloop.memory.CycleMemoryService;
 import com.cmo2.strangeloop.domain.StageName;
+import com.cmo2.strangeloop.domain.TriggerType;
 import com.cmo2.strangeloop.events.LoopEventBroadcaster;
 import com.cmo2.strangeloop.stages.LoopStage;
 import com.cmo2.strangeloop.stages.StageContext;
@@ -17,6 +19,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The Strange Loop engine. Runs stages 1→5 off the request thread, committing each
@@ -57,10 +60,24 @@ public class LoopRunner {
         taskExecutor.execute(() -> execute(iterationId, tenantId, companyId, iterationNo));
     }
 
-    /** The cycle body. Tenant context is set from the iteration's tenant (no request thread here). */
+    /** Cycles executing right now on this server, so a resume never runs a cycle twice at once. */
+    private final Set<Long> executing = ConcurrentHashMap.newKeySet();
+
+    /**
+     * The cycle body. Tenant context is set from the iteration's tenant (no request thread here).
+     *
+     * <p>A scheduled cycle's strategy calls go through the Batch API: when a stage's call is sent
+     * (or still waiting), the stage pauses with {@link AiDeferredException}, the cycle stays RUNNING,
+     * and it's run again from that stage once the answer arrives ({@link LoopBatchResumer}).
+     */
     public void execute(Long iterationId, Long tenantId, Long companyId, int iterationNo) {
+        if (!executing.add(iterationId)) {
+            log.debug("Iteration {} is already running here; not starting it twice", iterationId);
+            return;
+        }
         TenantContext.set(tenantId, null);
         try {
+            boolean batchable = persistence.getIteration(iterationId).getTriggerType() == TriggerType.SCHEDULED;
             Set<Integer> done = persistence.completedStageNumbers(iterationId);
             StageContext ctx = new StageContext(companyId, iterationId, iterationNo);
             // Boot: start from the last cycle's record and what the owner did since.
@@ -79,8 +96,14 @@ public class LoopRunner {
                 Long stageRunId = persistence.beginStage(iterationId, stage.name());
                 sleepForDemo();
                 Map<String, Object> data;
-                try (AiCallScope scope = AiCallScope.forStage(companyId, iterationId, stage.name().name())) {
+                try (AiCallScope scope = AiCallScope.forStage(companyId, iterationId, stage.name().name(), batchable)) {
                     data = stage.run(ctx);
+                } catch (AiDeferredException waiting) {
+                    persistence.waitStage(stageRunId);
+                    broadcaster.send(tenantId, broadcaster.stageWaiting(
+                            iterationId, companyId, iterationNo, n, stage.name().title, ((n - 1) * 100) / STAGE_COUNT));
+                    log.info("Iteration {} paused at stage {}: {}", iterationId, n, waiting.getMessage());
+                    return; // resumed here when the Batch API answers
                 }
                 persistence.completeStage(stageRunId, data);
 
@@ -110,6 +133,7 @@ public class LoopRunner {
             }
         } finally {
             TenantContext.clear();
+            executing.remove(iterationId);
         }
     }
 

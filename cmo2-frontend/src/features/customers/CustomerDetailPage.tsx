@@ -26,6 +26,7 @@ const schema = z.object({
   audience: z.string().max(1000).optional(),
   bannedTopics: z.string().max(1000).optional(),
   notes: z.string().max(8000).optional(),
+  spanishCopies: z.boolean(),
 })
 type FormValues = z.infer<typeof schema>
 
@@ -172,6 +173,16 @@ function ProfileForm({ profile }: { profile: CustomerProfile }) {
           {field('audience', 'Audience', { placeholder: 'Who they sell to', area: true })}
           {field('bannedTopics', 'Never mention', { placeholder: 'Topics, claims or names to avoid', area: true })}
           {field('notes', 'Your notes', { placeholder: 'Anything else the AI should know', area: true })}
+          <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
+            <input type="checkbox" className="mt-1" {...register('spanishCopies')} />
+            <span>
+              Spanish copies
+              <span className="block text-xs text-gray-400">
+                When you approve an English draft, CMO² writes its Spanish copy from the approved text. Turn off for
+                customers who only need English: it saves the translation tokens. You can still translate a draft by hand.
+              </span>
+            </span>
+          </label>
           <div className="flex items-center gap-3 sm:col-span-2">
             <button type="submit" className="btn-primary" disabled={save.isPending || !isDirty}>
               {save.isPending ? 'Saving…' : 'Save profile'}
@@ -257,11 +268,12 @@ function toForm(p: CustomerProfile): FormValues {
     audience: p.audience ?? '',
     bannedTopics: p.bannedTopics ?? '',
     notes: p.notes ?? '',
+    spanishCopies: p.spanishCopies,
   }
 }
 
 function clean(v: FormValues): CustomerProfileInput {
-  const out: CustomerProfileInput = { name: v.name.trim() }
+  const out: CustomerProfileInput = { name: v.name.trim(), spanishCopies: v.spanishCopies }
   for (const [k, val] of Object.entries(v)) {
     if (k !== 'name' && typeof val === 'string') (out as unknown as Record<string, string>)[k] = val.trim()
   }

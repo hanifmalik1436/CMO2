@@ -4,10 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GlassCard } from '../../components/ui/GlassCard'
 import RequireRole from '../../app/guards/RequireRole'
 import { apiErrorMessage } from '../../lib/api'
-import { getCanon } from '../customers/customersApi'
+import { getCanon, getCustomerProfile } from '../customers/customersApi'
 import { analyzeSource, getBatch, getSource, listBatches, listStudioFormats, startBatch } from './studioApi'
 import { Icon } from './icons'
-import type { ContentBatch, ContentIdea, ContentSourceDetail, CustomerCanon, StudioFormat } from '../../lib/types'
+import type { ContentBatch, ContentIdea, ContentSourceDetail, CustomerCanon, CustomerProfile, StudioFormat } from '../../lib/types'
 
 const MAX_PIECES = 40
 const BUSY = ['PENDING', 'ANALYZING']
@@ -44,7 +44,11 @@ export function ContentGenerator({ companyId, companyName, sourceId, onBack }: {
   const [ideaIds, setIdeaIds] = useState<number[]>([])
   const [chosen, setChosen] = useState<string[]>([])
   const [drafts, setDrafts] = useState(1)
+  const profile = useQuery<CustomerProfile>({ queryKey: ['customers', companyId, 'profile'], queryFn: () => getCustomerProfile(companyId), retry: false })
+  // The customer's "Spanish copies" switch decides the default; when it is off, no Spanish is written on approval.
+  const spanishAllowed = profile.data?.spanishCopies ?? true
   const [translate, setTranslate] = useState(false)
+  useEffect(() => { setTranslate(profile.data?.spanishCopies ?? false) }, [profile.data?.spanishCopies])
   const [smartSchedule, setSmartSchedule] = useState(true)
   const [count, setCount] = useState(8)
   const [ideasOpen, setIdeasOpen] = useState(true)
@@ -64,7 +68,7 @@ export function ContentGenerator({ companyId, companyName, sourceId, onBack }: {
   })
   const generate = useMutation({
     mutationFn: () => startBatch(companyId, {
-      sourceId, includeFullSource: fullSource, ideaIds, formats: chosen, draftsPerFormat: drafts, translate, smartSchedule,
+      sourceId, includeFullSource: fullSource, ideaIds, formats: chosen, draftsPerFormat: drafts, translate: translate && spanishAllowed, smartSchedule,
     }),
     onSuccess: (b) => {
       setBatchId(b.id)
@@ -181,7 +185,7 @@ export function ContentGenerator({ companyId, companyName, sourceId, onBack }: {
               </p>
             </div>
             <FormatPicker formats={formats.data ?? []} loading={formats.isLoading} chosen={chosen} onChange={setChosen}
-                          drafts={drafts} onDrafts={setDrafts} translate={translate} onTranslate={setTranslate} />
+                          drafts={drafts} onDrafts={setDrafts} translate={translate && spanishAllowed} onTranslate={setTranslate} spanishAllowed={spanishAllowed} />
           </aside>
         </div>
       )}
@@ -193,7 +197,7 @@ export function ContentGenerator({ companyId, companyName, sourceId, onBack }: {
             <Stat value={`${chosen.length} format${chosen.length === 1 ? '' : 's'}`} label={`${drafts} draft${drafts === 1 ? '' : 's'} each`} />
             <div className="text-center">
               <div className={`text-base font-semibold ${tooMany ? 'text-red-300' : 'text-white'}`}>{total}</div>
-              <div className="text-[11px] text-gray-400">total pieces{translate ? ' (+ Spanish)' : ''}</div>
+              <div className="text-[11px] text-gray-400">total pieces{translate && spanishAllowed ? ' (Spanish when approved)' : ''}</div>
             </div>
             {tooMany && <span className="text-xs text-red-300">One batch can make at most {MAX_PIECES}.</span>}
             {error && <span className="text-xs text-red-300">{error}</span>}
@@ -266,7 +270,7 @@ function IdeaCard({ idea, selected, onToggle }: { idea: ContentIdea; selected: b
   )
 }
 
-function FormatPicker({ formats, loading, chosen, onChange, drafts, onDrafts, translate, onTranslate }: {
+function FormatPicker({ formats, loading, chosen, onChange, drafts, onDrafts, translate, onTranslate, spanishAllowed }: {
   formats: StudioFormat[]
   loading: boolean
   chosen: string[]
@@ -275,6 +279,7 @@ function FormatPicker({ formats, loading, chosen, onChange, drafts, onDrafts, tr
   onDrafts: (n: number) => void
   translate: boolean
   onTranslate: (on: boolean) => void
+  spanishAllowed: boolean
 }) {
   const groups = useMemo(() => {
     const map = new Map<string, StudioFormat[]>()
@@ -328,9 +333,12 @@ function FormatPicker({ formats, loading, chosen, onChange, drafts, onDrafts, tr
             {[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>
-        <label className="mt-6 flex items-center gap-2 text-xs text-gray-300">
-          <input type="checkbox" checked={translate} onChange={(e) => onTranslate(e.target.checked)} /> Also in Spanish
-        </label>
+        <div className="mt-6">
+          <label className={`flex items-center gap-2 text-xs ${spanishAllowed ? 'text-gray-300' : 'text-gray-500'}`}>
+            <input type="checkbox" checked={translate} disabled={!spanishAllowed} onChange={(e) => onTranslate(e.target.checked)} /> Also in Spanish (written when you approve each draft)
+          </label>
+          {!spanishAllowed && <p className="mt-1 text-[11px] text-gray-500">Spanish copies are off for this customer (customer page → Profile).</p>}
+        </div>
       </div>
     </div>
   )

@@ -70,4 +70,8 @@ public class CustomerProfile extends BaseTenantEntity {
 
     @Column(name = "logo_name", length = 255)
     private String logoName;
+
+    /** Whether approved drafts for this customer get a Spanish copy (written when the English draft is approved). */
+    @Column(name = "spanish_copies", nullable = false)
+    private boolean spanishCopies = true;
 }

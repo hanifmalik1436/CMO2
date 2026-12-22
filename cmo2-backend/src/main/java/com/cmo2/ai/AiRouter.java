@@ -97,7 +97,7 @@ public class AiRouter {
     }
 
     /** Looked up per call rather than at startup, so a provider is always asked its current state. */
-    private AiProvider provider(String name) {
+    AiProvider provider(String name) {
         for (AiProvider p : providers) {
             if (name.equals(p.name())) return p;
         }

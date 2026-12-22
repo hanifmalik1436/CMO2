@@ -17,7 +17,7 @@ const STAGES = [
   { no: 5, name: 'Optimization', blurb: 'Apply fixes, fire alerts' },
 ] as const
 
-type StageState = { status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED'; progressPct: number }
+type StageState = { status: 'PENDING' | 'RUNNING' | 'WAITING_AI' | 'COMPLETED' | 'FAILED'; progressPct: number }
 const initialStages = (): Record<number, StageState> =>
   Object.fromEntries(STAGES.map((s) => [s.no, { status: 'PENDING', progressPct: 0 }]))
 
@@ -55,6 +55,7 @@ export default function StrangeLoopPage() {
       setStages((prev) => {
         const next = { ...prev }
         if (u.type === 'STAGE_STARTED' && u.stageNo) next[u.stageNo] = { status: 'RUNNING', progressPct: 40 }
+        if (u.type === 'STAGE_WAITING' && u.stageNo) next[u.stageNo] = { status: 'WAITING_AI', progressPct: 50 }
         if (u.type === 'STAGE_COMPLETED' && u.stageNo) next[u.stageNo] = { status: 'COMPLETED', progressPct: 100 }
         if (u.type === 'ITERATION_COMPLETED') STAGES.forEach((s) => (next[s.no] = { status: 'COMPLETED', progressPct: 100 }))
         if (u.type === 'ITERATION_FAILED') {
@@ -138,7 +139,9 @@ export default function StrangeLoopPage() {
                       <span className="text-xs font-semibold text-white">{s.no}. {s.name}</span>
                       <StatusDot status={st.status} />
                     </div>
-                    <p className="mt-1 text-[10px] leading-tight text-gray-500">{s.blurb}</p>
+                    <p className="mt-1 text-[10px] leading-tight text-gray-500">
+                      {st.status === 'WAITING_AI' ? 'Waiting for the AI (Batch API)' : s.blurb}
+                    </p>
                     <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${barColor(st.status)}`}
@@ -152,7 +155,11 @@ export default function StrangeLoopPage() {
           </GlassCard>
 
           <GlassCard>
-            <h2 className="mb-3 text-sm font-semibold text-white">Iteration history</h2>
+            <h2 className="mb-1 text-sm font-semibold text-white">Iteration history</h2>
+            <p className="mb-3 text-xs text-gray-500">
+              Scheduled cycles send their AI planning through the Batch API at about half the price, so they can take from a
+              few minutes to a few hours. Run Cycle stays instant.
+            </p>
             {!iterations || iterations.length === 0 ? (
               <p className="text-sm text-gray-400">No cycles yet. Click <span className="text-brand-glow">Run Cycle</span>.</p>
             ) : (
@@ -176,6 +183,7 @@ export default function StrangeLoopPage() {
 function StatusDot({ status }: { status: StageState['status'] }) {
   const color =
     status === 'COMPLETED' ? 'bg-emerald-400' : status === 'RUNNING' ? 'bg-brand-glow animate-pulse'
+      : status === 'WAITING_AI' ? 'bg-amber-300 animate-pulse'
       : status === 'FAILED' ? 'bg-red-400' : 'bg-gray-600'
   return <span className={`h-2 w-2 rounded-full ${color}`} />
 }
@@ -183,6 +191,7 @@ function StatusDot({ status }: { status: StageState['status'] }) {
 function barColor(status: StageState['status']): string {
   if (status === 'COMPLETED') return 'bg-emerald-400'
   if (status === 'RUNNING') return 'bg-brand-glow'
+  if (status === 'WAITING_AI') return 'bg-amber-300'
   if (status === 'FAILED') return 'bg-red-400'
   return 'bg-transparent'
 }

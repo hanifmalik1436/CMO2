@@ -54,12 +54,21 @@ public class Translator {
         return assetRepository.save(es);
     }
 
+    /** Content JSON key: true on an English draft whose Spanish copy is written when it's approved. */
+    public static final String SPANISH_ON_APPROVAL = "spanishOnApproval";
+
     String toContentJson(String title, Language language, String body, String model) {
+        return toContentJson(title, language, body, model, false);
+    }
+
+    /** @param spanishOnApproval true to have the Spanish copy written when the draft is approved */
+    String toContentJson(String title, Language language, String body, String model, boolean spanishOnApproval) {
         Map<String, Object> content = new LinkedHashMap<>();
         content.put("title", title);
         content.put("language", language.name());
         content.put("body", body);
         content.put("model", model);
+        if (spanishOnApproval) content.put(SPANISH_ON_APPROVAL, true);
         try {
             return objectMapper.writeValueAsString(content);
         } catch (Exception e) {

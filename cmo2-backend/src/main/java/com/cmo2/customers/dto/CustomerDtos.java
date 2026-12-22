@@ -32,7 +32,8 @@ public final class CustomerDtos {
             String avatar,
             Instant avatarUpdatedAt,
             String logoUrl,
-            String logoName
+            String logoName,
+            boolean spanishCopies
     ) {}
 
     /** The customer avatar; blank clears it. Kept apart from the profile form, which clears what it doesn't send. */
@@ -48,8 +49,15 @@ public final class CustomerDtos {
             @Size(max = 1000) String offer,
             @Size(max = 1000) String audience,
             @Size(max = 1000) String bannedTopics,
-            @Size(max = 8000) String notes
-    ) {}
+            @Size(max = 8000) String notes,
+            /** Spanish copies of approved drafts; null keeps the current setting. */
+            Boolean spanishCopies
+    ) {
+        public UpdateProfileRequest(String name, String industry, String brandVoice, String website, String timezone,
+                                    String offer, String audience, String bannedTopics, String notes) {
+            this(name, industry, brandVoice, website, timezone, offer, audience, bannedTopics, notes, null);
+        }
+    }
 
     /**
      * What the AI is told about the customer: {@code text} goes first in every call's system prompt

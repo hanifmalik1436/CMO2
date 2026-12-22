@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -219,6 +220,119 @@ class ProviderWireTest {
         assertThat(result.cacheWriteTokens()).isZero();
         assertThat(result.totalTokens()).isEqualTo(3070);
         assertThat(result.budgetTokens()).isEqualTo(50 + 20 + 300);  // cache reads count a tenth
+    }
+
+    @Test
+    void repeatedDataInTheUserPromptIsSentAsCachedBlocksWithTheSameText() throws Exception {
+        AtomicReference<JsonNode> body = new AtomicReference<>();
+        String base = startFakeAnthropic(message("end_turn", "ok"), body, new AtomicReference<>());
+        String reviews = "DATA: reviews\nGreat service.";
+        String earlier = "\n\nDATA: avatar (already written)\nMaria, 42.";
+        String prompt = reviews + earlier + "\n\nWrite the market section.";
+
+        new AnthropicProvider("sk-ant-test", base, true).generate(
+                new AiRequest("You research markets.", prompt, AiModelTier.STRATEGY, "AVATAR:MARKET", 4096)
+                        .withContext("CUSTOMER IDENTITY. Acme")
+                        .withCacheBreaks(List.of(reviews.length(), reviews.length() + earlier.length())), "claude-opus-5-5");
+
+        JsonNode content = body.get().path("messages").get(0).path("content");
+        assertThat(content).hasSize(3);
+        StringBuilder joined = new StringBuilder();
+        content.forEach(b -> joined.append(b.path("text").asText()));
+        assertThat(joined.toString()).isEqualTo(prompt);                 // the model reads exactly the same text
+        assertThat(content.get(0).has("cache_control")).isFalse();      // found by the API's look-back
+        assertThat(content.get(1).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
+        assertThat(content.get(2).path("text").asText()).isEqualTo("\n\nWrite the market section.");
+        assertThat(content.get(2).has("cache_control")).isFalse();
+        // The identity block is still the first, cached system block: two cache points in all.
+        assertThat(body.get().path("system").get(0).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
+    }
+
+    @Test
+    void aPromptWithoutCacheBreaksIsSentAsPlainText() throws Exception {
+        AtomicReference<JsonNode> body = new AtomicReference<>();
+        String base = startFakeAnthropic(message("end_turn", "ok"), body, new AtomicReference<>());
+
+        new AnthropicProvider("sk-ant-test", base, true).generate(
+                new AiRequest(null, "Hello", AiModelTier.GENERATION, "EMAIL", 4096), "claude-opus-5-5");
+
+        assertThat(body.get().path("messages").get(0).path("content").asText()).isEqualTo("Hello");
+    }
+
+    @Test
+    void cacheBreaksMustBeAscendingPositionsInsideThePrompt() {
+        AiRequest r = new AiRequest(null, "abcdef", AiModelTier.GENERATION, "EMAIL", 100);
+        assertThatThrownBy(() -> r.withCacheBreaks(List.of(3, 2))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> r.withCacheBreaks(List.of(0))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> r.withCacheBreaks(List.of(7))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(r.withCacheBreaks(List.of(2, 6)).userBlocks()).containsExactly("ab", "cdef");
+        assertThat(r.withCacheBreaks(List.of(2)).withUserPrompt("x").cacheBreaks()).isEmpty();
+    }
+
+    private static String batch(String status) {
+        return """
+                {"id":"msgbatch_9","type":"message_batch","processing_status":"%s",
+                 "request_counts":{"processing":%d,"succeeded":%d,"errored":0,"canceled":0,"expired":0},
+                 "created_at":"2026-12-15T10:00:00Z","expires_at":"2026-12-16T10:00:00Z",
+                 "ended_at":%s,"archived_at":null,"cancel_initiated_at":null,"results_url":%s}"""
+                .formatted(status, "ended".equals(status) ? 0 : 1, "ended".equals(status) ? 1 : 0,
+                        "ended".equals(status) ? "\"2026-12-15T10:05:00Z\"" : "null",
+                        "ended".equals(status) ? "\"RESULTS\"" : "null");
+    }
+
+    @Test
+    void claudeBatchesSendTheSameRequestAndReadTheAnswerWhenTheBatchEnds() throws Exception {
+        AtomicReference<JsonNode> created = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        server.createContext("/v1/messages/batches", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String out;
+            if ("POST".equals(exchange.getRequestMethod())) {
+                created.set(json.readTree(exchange.getRequestBody().readAllBytes()));
+                out = batch("in_progress");
+            } else if (path.endsWith("/results")) {
+                out = "{\"custom_id\":\"other\",\"result\":{\"type\":\"expired\"}}\n"
+                        + "{\"custom_id\":\"cmo2-7-LEARNING-1\",\"result\":{\"type\":\"succeeded\",\"message\":"
+                        + message("end_turn", "{\"objective\":\"Grow\"}").replace("\n", " ") + "}}\n";
+            } else {
+                out = checks.incrementAndGet() == 1 ? batch("in_progress")
+                        : batch("ended").replace("RESULTS", base + "/v1/messages/batches/msgbatch_9/results");
+            }
+            byte[] bytes = out.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", path.endsWith("/results") ? "application/binary" : "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        AnthropicProvider provider = new AnthropicProvider("sk-ant-test", base, true);
+        AiRequest request = new AiRequest("You are the analyst.", "read the week", AiModelTier.STRATEGY, "LEARNING", 4096)
+                .withContext("CUSTOMER IDENTITY. Acme").withJsonSchema(SCHEMA);
+
+        assertThat(provider.submitBatch("cmo2-7-LEARNING-1", request, "claude-opus-5-5")).isEqualTo("msgbatch_9");
+
+        JsonNode sent = created.get().path("requests").get(0);
+        assertThat(sent.path("custom_id").asText()).isEqualTo("cmo2-7-LEARNING-1");
+        JsonNode params = sent.path("params");
+        // The same request a live call sends: model, effort, structured output, cached identity block.
+        assertThat(params.path("model").asText()).isEqualTo("claude-opus-5-5");
+        assertThat(params.path("output_config").path("effort").asText()).isEqualTo("high");
+        assertThat(params.path("output_config").path("format").path("type").asText()).isEqualTo("json_schema");
+        assertThat(params.path("system").get(0).path("text").asText()).isEqualTo("CUSTOMER IDENTITY. Acme");
+        assertThat(params.path("system").get(0).path("cache_control").path("type").asText()).isEqualTo("ephemeral");
+        assertThat(params.path("messages").get(0).path("content").asText()).isEqualTo("read the week");
+        assertThat(params.has("fallbacks")).isFalse();
+
+        BatchingAiProvider.BatchPoll first = provider.pollBatch("msgbatch_9", "cmo2-7-LEARNING-1");
+        assertThat(first.state()).isEqualTo(BatchingAiProvider.BatchState.PENDING);
+
+        BatchingAiProvider.BatchPoll done = provider.pollBatch("msgbatch_9", "cmo2-7-LEARNING-1");
+        assertThat(done.state()).isEqualTo(BatchingAiProvider.BatchState.SUCCEEDED);
+        assertThat(done.result().text()).isEqualTo("{\"objective\":\"Grow\"}");
+        assertThat(done.result().inputTokens()).isEqualTo(200);
+        assertThat(done.result().outputTokens()).isEqualTo(40);
     }
 
     @Test

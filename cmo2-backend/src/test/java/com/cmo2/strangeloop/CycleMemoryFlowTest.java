@@ -136,7 +136,9 @@ class CycleMemoryFlowTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"SOCIAL_MEDIA\",\"brief\":\"Spring roof checks\"}"))
                 .andExpect(status().isCreated()).andReturn());
         long en = drafts.get("english").get("id").asLong();
-        long es = drafts.get("spanish").get("id").asLong();
+        // The Spanish copy is normally written on approval; ask for it now.
+        long es = call(mvc.perform(post("/api/assets/" + en + "/translate").header("Authorization", "Bearer " + token))
+                .andExpect(status().isCreated()).andReturn()).get("id").asLong();
 
         // ---- Cycle 1: Close writes the record and opens a Linear issue per pending task.
         JsonNode calls = call(mvc.perform(get("/api/companies/" + company + "/ai-interactions").header("Authorization", "Bearer " + token))
