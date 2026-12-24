@@ -108,6 +108,12 @@ public class Deployer {
         if (asset.getType() == AssetType.LANDING_PAGE) {
             throw ApiException.conflict("Use the landing page panel: download it, paste it into a GHL funnel, put it in GHL media, or email it");
         }
+        if (asset.getType() == AssetType.WEBSITE) {
+            throw ApiException.conflict("Use the website panel: download the ZIP or paste each page into the customer's GHL website");
+        }
+        if (asset.getType() == AssetType.VOICE_AGENT) {
+            throw ApiException.conflict("Use the voice agent panel to push this agent to the customer's GHL Voice AI");
+        }
         if (com.cmo2.assets.blog.BlogPublisher.isBlogPost(asset)) {
             throw ApiException.conflict("Use the blog panel to publish this post to the customer's GHL blog");
         }

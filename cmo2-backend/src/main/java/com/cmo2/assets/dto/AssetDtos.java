@@ -98,6 +98,83 @@ public final class AssetDtos {
             Instant at,
             boolean confirmRetry) {}
 
+    /** An agent, phone number, calendar or workflow in the customer's GHL. */
+    public record VoiceOption(String id, String name) {}
+
+    /** A voice from GHL's library, with a short audio sample when GHL gives one. */
+    /** One page of a website: where it goes in GHL, its file in the ZIP, and whether the owner pasted it. */
+    public record WebsitePageInfo(int index, String title, String path, String fileName, boolean pasted, String liveUrl) {}
+
+    /** A GHL form that can sit on the website's Contact page. */
+    public record WebsiteForm(String id, String name) {}
+
+    /** What the website panel needs: the pages, the look, the sub-account's forms and how far pasting has got. */
+    public record WebsiteOptionsResponse(boolean live, List<WebsitePageInfo> pages, int pastedCount, String accent,
+                                         String formId, String formName, String formUrl, String formSrc,
+                                         List<WebsiteForm> forms, String formsProblem, String problem,
+                                         boolean privacyTemplate, boolean published) {}
+
+    /** The website's look: a #rrggbb accent, and either a GHL form id or a form's https share link (or neither). */
+    public record WebsiteSettingsRequest(
+            @Size(max = 7) String accent,
+            @Size(max = 64) String formId,
+            @Size(max = 2048) String formUrl) {}
+
+    /** A page pasted into GHL (or not), with the live page's https link. */
+    public record WebsitePageMarkRequest(boolean pasted, @Size(max = 2048) String liveUrl) {}
+
+    public record VoiceChoice(String id, String name, String gender, String accent, String previewUrl, boolean recommended) {}
+
+    /**
+     * What the voice agent panel needs: the customer's Voice AI agents, voice-capable numbers,
+     * calendars and workflows (with a note for any list GHL refused), the approved draft as GHL
+     * will get it, the defaults, why it can't be pushed yet, and the latest attempt (its settings
+     * hold the last choices).
+     */
+    public record VoiceAgentOptionsResponse(boolean live, List<VoiceOption> agents, List<VoiceOption> numbers,
+                                            List<VoiceOption> calendars, List<VoiceOption> workflows,
+                                            List<String> listProblems, String agentName, String welcome,
+                                            String prompt, String sms, String language, String defaultTransferNumber,
+                                            String timezone, String problem, String smsProblem,
+                                            DeploymentResponse latest, List<VoiceChoice> voices) {}
+
+    /** Appointment booking: the calendar and how many slots the agent offers. */
+    public record VoiceBooking(
+            @NotBlank @Size(max = 64) String calendarId,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(30) int daysOffered,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(10) int slotsPerDay,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(24) int hoursBetweenSlots) {}
+
+    /**
+     * Push an approved voice agent to GHL. {@code agentId} null creates a new agent, otherwise that
+     * agent is updated. {@code inboundNumber} null leaves the agent's number alone (none for a new
+     * agent); a number makes it answer real calls, so it needs {@code confirmLive}. Each action is
+     * optional: {@code booking}, {@code transferNumber}, {@code followUpSms}, {@code workflowIds}.
+     */
+    public record VoicePushRequest(
+            @Size(max = 64) String agentId,
+            @NotBlank @Size(max = 40) String agentName,
+            @NotBlank @jakarta.validation.constraints.Pattern(regexp = "low|medium|high") String patienceLevel,
+            @jakarta.validation.constraints.Min(3) @jakarta.validation.constraints.Max(15) int maxCallMinutes,
+            boolean notifyAdmins,
+            @Size(max = 16) String inboundNumber,
+            boolean confirmLive,
+            @jakarta.validation.Valid VoiceBooking booking,
+            @Size(max = 16) String transferNumber,
+            boolean followUpSms,
+            @Size(max = 10) List<@NotBlank @Size(max = 64) String> workflowIds,
+            boolean confirmRetry,
+            /** A voice from the list; null keeps the agent's voice (GHL's default for a new agent). */
+            @Size(max = 64) String voiceId) {
+
+        public VoicePushRequest(String agentId, String agentName, String patienceLevel, int maxCallMinutes,
+                                boolean notifyAdmins, String inboundNumber, boolean confirmLive, VoiceBooking booking,
+                                String transferNumber, boolean followUpSms, List<String> workflowIds, boolean confirmRetry) {
+            this(agentId, agentName, patienceLevel, maxCallMinutes, notifyAdmins, inboundNumber, confirmLive, booking,
+                    transferNumber, followUpSms, workflowIds, confirmRetry, null);
+        }
+    }
+
     /** The email drafts made from a sequence; each waits for approval. */
     public record SplitResponse(List<AssetResponse> emails) {}
 

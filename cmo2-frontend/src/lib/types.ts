@@ -59,6 +59,8 @@ export type AssetTypeKey =
   | 'LANDING_PAGE'
   | 'SMS_CAMPAIGN'
   | 'CHATBOT_SCRIPT'
+  | 'VOICE_AGENT'
+  | 'WEBSITE'
 
 export interface Asset {
   id: number
@@ -187,7 +189,126 @@ export interface AssetDeployment {
   failedCount: number | null
   unconfirmedCount: number | null
   /** Blog posts: the blog, author, categories, slug, status (DRAFT, SCHEDULED, PUBLISHED), time and link. */
-  settings?: BlogPostSettings | null
+  settings?: (BlogPostSettings & VoiceAgentSettings) | null
+}
+
+/** A Voice AI agent push: the choices made and the GHL ids of the agent and the call actions CMO² created. */
+export interface VoiceAgentSettings {
+  agentId?: string
+  agentName?: string
+  language?: string
+  patienceLevel?: 'low' | 'medium' | 'high'
+  maxCallMinutes?: number
+  notifyAdmins?: boolean
+  inboundNumber?: string
+  transferNumber?: string
+  followUpSms?: boolean
+  booking?: VoiceBooking
+  workflowIds?: string[]
+  /** The GHL voice chosen; missing means GHL's default voice. */
+  voiceId?: string
+  actions?: Partial<Record<'BOOKING' | 'TRANSFER' | 'SMS', string>>
+}
+
+export interface VoiceBooking {
+  calendarId: string
+  daysOffered: number
+  slotsPerDay: number
+  hoursBetweenSlots: number
+}
+
+export interface VoiceOption {
+  id: string
+  name: string
+}
+
+/** A GHL Voice AI voice, with a short sample to listen to. */
+export interface VoiceChoice {
+  id: string
+  name: string
+  gender: string | null
+  accent: string | null
+  previewUrl: string | null
+  recommended: boolean
+}
+
+/** What the voice agent panel needs: the customer's GHL Voice AI lists and the agent as GHL will get it. */
+export interface VoiceAgentOptions {
+  live: boolean
+  agents: VoiceOption[]
+  numbers: VoiceOption[]
+  calendars: VoiceOption[]
+  workflows: VoiceOption[]
+  /** Lists GHL refused (usually a missing scope). */
+  listProblems: string[]
+  agentName: string | null
+  welcome: string | null
+  /** The full instructions: the customer's facts, the approved script, the fixed rules. */
+  prompt: string | null
+  sms: string | null
+  language: string
+  defaultTransferNumber: string | null
+  timezone: string | null
+  problem: string | null
+  smsProblem: string | null
+  latest: AssetDeployment | null
+  /** Voices for the agent's language, recommended first. */
+  voices: VoiceChoice[]
+}
+
+export interface VoicePushInput {
+  agentId: string | null
+  agentName: string
+  patienceLevel: 'low' | 'medium' | 'high'
+  maxCallMinutes: number
+  notifyAdmins: boolean
+  inboundNumber: string | null
+  confirmLive: boolean
+  booking: VoiceBooking | null
+  transferNumber: string | null
+  followUpSms: boolean
+  workflowIds: string[]
+  confirmRetry: boolean
+  voiceId: string | null
+}
+
+/** One page of a website: its GHL path, its file in the ZIP, and whether it's been pasted into GHL. */
+export interface WebsitePageInfo {
+  index: number
+  title: string
+  path: string
+  fileName: string
+  pasted: boolean
+  liveUrl: string | null
+}
+
+export interface WebsiteForm {
+  id: string
+  name: string
+}
+
+/** What the website panel needs: the pages, the look, the sub-account's GHL forms and the checklist. */
+export interface WebsiteOptions {
+  live: boolean
+  pages: WebsitePageInfo[]
+  pastedCount: number
+  accent: string
+  formId: string | null
+  formName: string | null
+  formUrl: string | null
+  /** Where the Contact page's form loads from, or null when there's no form. */
+  formSrc: string | null
+  forms: WebsiteForm[]
+  formsProblem: string | null
+  problem: string | null
+  privacyTemplate: boolean
+  published: boolean
+}
+
+export interface WebsiteSettingsInput {
+  accent: string
+  formId: string | null
+  formUrl: string | null
 }
 
 export interface BlogPostSettings {

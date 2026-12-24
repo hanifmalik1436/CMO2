@@ -253,6 +253,181 @@ public sealed interface GhlAction {
         }
     }
 
+    // ---- Voice AI ---------------------------------------------------------------------------
+
+    /** Languages GHL's Voice AI accepts for an agent. */
+    Set<String> VOICE_LANGUAGES = Set.of("en-US", "pt-BR", "es", "fr", "de", "it", "nl-NL", "multi");
+    Set<String> VOICE_PATIENCE = Set.of("low", "medium", "high");
+    /** A phone number in E.164 form: "+" and 10 to 15 digits (GHL wants 11-16 characters). */
+    Pattern E164 = Pattern.compile("^\\+[1-9][0-9]{9,14}$");
+    /** GHL's own pattern for an agent's timezone, e.g. "America/New_York". */
+    Pattern VOICE_TIMEZONE = Pattern.compile("^[A-Za-z_]+/[A-Za-z_]+$");
+    int MAX_VOICE_AGENT_NAME = 40;
+    int MAX_VOICE_WELCOME = 190;
+    int MAX_VOICE_PROMPT = 20_000;
+    int MIN_VOICE_CALL_SECONDS = 180;
+    int MAX_VOICE_CALL_SECONDS = 900;
+    int MAX_VOICE_WORKFLOWS = 10;
+    int VOICE_AGENT_PAGE = 50;
+    int MAX_VOICE_TRIGGER = 500;
+    int MAX_VOICE_MESSAGE = 300;
+
+    /** The sub-account's Voice AI agents, 50 a page, optionally filtered by name. */
+    record ListVoiceAgents(String query, int page) implements GhlAction {
+        public ListVoiceAgents {
+            if (page < 1 || page > 100) throw new IllegalArgumentException("page out of range");
+            if (query != null && (query.isBlank() || query.length() > MAX_VOICE_AGENT_NAME)) query = null;
+        }
+        public GhlCapability capability() { return GhlCapability.LIST_VOICE_AGENTS; }
+    }
+
+    /**
+     * GHL's voice library, 20 a page: for {@code agentId} when given (voices that agent can use),
+     * else for new agents; {@code language} narrows it to one of the agent languages.
+     */
+    record ListVoices(String agentId, String language, int page) implements GhlAction {
+        public ListVoices {
+            if (agentId != null) requireId(agentId, "agentId");
+            if (language != null && !VOICE_LANGUAGES.contains(language)) language = null;
+            if (page < 1 || page > 10) throw new IllegalArgumentException("page out of range");
+        }
+        public GhlCapability capability() { return GhlCapability.LIST_VOICES; }
+    }
+
+    int VOICE_PAGE = 20;
+    int FORM_PAGE = 50;
+
+    /** The sub-account's forms, 50 at a time from {@code skip}. */
+    record ListForms(int skip) implements GhlAction {
+        public ListForms { requireOffset(skip); }
+        public GhlCapability capability() { return GhlCapability.LIST_FORMS; }
+    }
+
+    /** The sub-account's phone numbers. */
+    record ListPhoneNumbers() implements GhlAction {
+        public GhlCapability capability() { return GhlCapability.LIST_PHONE_NUMBERS; }
+    }
+
+    /** The sub-account's calendars. */
+    record ListCalendars() implements GhlAction {
+        public GhlCapability capability() { return GhlCapability.LIST_CALENDARS; }
+    }
+
+    /** The sub-account's workflows. */
+    record ListWorkflows() implements GhlAction {
+        public GhlCapability capability() { return GhlCapability.LIST_WORKFLOWS; }
+    }
+
+    /**
+     * Creates a Voice AI agent ({@code agentId} null) or updates one. {@code inboundNumber} null
+     * leaves the number alone (none on create): an agent with a number answers real calls.
+     * {@code timezone} null lets GHL use the sub-account's.
+     */
+    record SaveVoiceAgent(String agentId, String agentName, String businessName, String welcomeMessage,
+                          String agentPrompt, String language, String patienceLevel, int maxCallDurationSeconds,
+                          String inboundNumber, String timezone, List<String> callEndWorkflowIds,
+                          boolean notifyAdmins, String voiceId) implements GhlAction {
+        /** Without a voice: GHL keeps the agent's voice (its default for a new agent). */
+        public SaveVoiceAgent(String agentId, String agentName, String businessName, String welcomeMessage,
+                              String agentPrompt, String language, String patienceLevel, int maxCallDurationSeconds,
+                              String inboundNumber, String timezone, List<String> callEndWorkflowIds, boolean notifyAdmins) {
+            this(agentId, agentName, businessName, welcomeMessage, agentPrompt, language, patienceLevel,
+                    maxCallDurationSeconds, inboundNumber, timezone, callEndWorkflowIds, notifyAdmins, null);
+        }
+
+        public SaveVoiceAgent {
+            if (voiceId != null) requireId(voiceId, "voiceId");
+            if (agentId != null) requireId(agentId, "agentId");
+            requireText(agentName, MAX_VOICE_AGENT_NAME, "the agent name");
+            requireText(businessName, 200, "the business name");
+            requireText(welcomeMessage, MAX_VOICE_WELCOME, "the welcome message");
+            requireText(agentPrompt, MAX_VOICE_PROMPT, "the agent's instructions");
+            if (!VOICE_LANGUAGES.contains(language)) throw new IllegalArgumentException("unsupported agent language");
+            if (!VOICE_PATIENCE.contains(patienceLevel)) throw new IllegalArgumentException("patience must be low, medium or high");
+            if (maxCallDurationSeconds < MIN_VOICE_CALL_SECONDS || maxCallDurationSeconds > MAX_VOICE_CALL_SECONDS) {
+                throw new IllegalArgumentException("the longest call must be 3 to 15 minutes");
+            }
+            if (inboundNumber != null) requirePhone(inboundNumber, "the agent's phone number");
+            if (timezone != null && !VOICE_TIMEZONE.matcher(timezone).matches()) timezone = null;
+            callEndWorkflowIds = callEndWorkflowIds == null ? List.of() : List.copyOf(callEndWorkflowIds);
+            if (callEndWorkflowIds.size() > MAX_VOICE_WORKFLOWS) {
+                throw new IllegalArgumentException("at most " + MAX_VOICE_WORKFLOWS + " workflows after a call");
+            }
+            for (String w : callEndWorkflowIds) requireId(w, "workflowId");
+        }
+        public GhlCapability capability() { return GhlCapability.SAVE_VOICE_AGENT; }
+    }
+
+    /** What one Voice AI call action does; each type carries exactly the fields GHL requires for it. */
+    sealed interface VoiceActionParams permits Booking, Transfer, FollowUpSms {
+        /** GHL's {@code actionType}. */
+        String type();
+    }
+
+    /** Offers and books slots in one of the sub-account's calendars. */
+    record Booking(String calendarId, int daysOfOfferingDates, int slotsPerDay, int hoursBetweenSlots)
+            implements VoiceActionParams {
+        public Booking {
+            requireId(calendarId, "calendarId");
+            if (daysOfOfferingDates < 1 || daysOfOfferingDates > 30) throw new IllegalArgumentException("offer 1 to 30 days");
+            if (slotsPerDay < 1 || slotsPerDay > 10) throw new IllegalArgumentException("offer 1 to 10 slots a day");
+            if (hoursBetweenSlots < 1 || hoursBetweenSlots > 24) throw new IllegalArgumentException("1 to 24 hours between slots");
+        }
+        public String type() { return "APPOINTMENT_BOOKING"; }
+    }
+
+    /** Forwards the call to a person's number. */
+    record Transfer(String number, String triggerPrompt, String triggerMessage) implements VoiceActionParams {
+        public Transfer {
+            requirePhone(number, "the transfer number");
+            requireText(triggerPrompt, MAX_VOICE_TRIGGER, "when to transfer");
+            requireText(triggerMessage, MAX_VOICE_MESSAGE, "what the agent says before transferring");
+        }
+        public String type() { return "CALL_TRANSFER"; }
+    }
+
+    /** Texts the caller a short follow-up during the call. */
+    record FollowUpSms(String triggerPrompt, String triggerMessage, String messageBody) implements VoiceActionParams {
+        public FollowUpSms {
+            requireText(triggerPrompt, MAX_VOICE_TRIGGER, "when to text");
+            requireText(triggerMessage, MAX_VOICE_MESSAGE, "what the agent says before texting");
+            requireText(messageBody, MAX_VOICE_MESSAGE, "the text message");
+        }
+        public String type() { return "SMS"; }
+    }
+
+    /** Creates ({@code actionId} null) or replaces one call action on an agent. */
+    record SaveVoiceAgentAction(String actionId, String agentId, String name, VoiceActionParams params)
+            implements GhlAction {
+        public SaveVoiceAgentAction {
+            if (actionId != null) requireId(actionId, "actionId");
+            requireId(agentId, "agentId");
+            requireText(name, 100, "the action name");
+            if (params == null) throw new IllegalArgumentException("the action has no settings");
+        }
+        public GhlCapability capability() { return GhlCapability.SAVE_VOICE_AGENT_ACTION; }
+    }
+
+    /** Removes a call action from an agent. */
+    record DeleteVoiceAgentAction(String actionId, String agentId) implements GhlAction {
+        public DeleteVoiceAgentAction {
+            requireId(actionId, "actionId");
+            requireId(agentId, "agentId");
+        }
+        public GhlCapability capability() { return GhlCapability.DELETE_VOICE_AGENT_ACTION; }
+    }
+
+    private static void requireText(String text, int max, String what) {
+        if (text == null || text.isBlank()) throw new IllegalArgumentException(what + " is required");
+        if (text.length() > max) throw new IllegalArgumentException(what + " is longer than " + max + " characters");
+    }
+
+    private static void requirePhone(String number, String what) {
+        if (number == null || !E164.matcher(number).matches()) {
+            throw new IllegalArgumentException(what + " must be in international form, e.g. +15551234567");
+        }
+    }
+
     record DeleteContact(String contactId) implements GhlAction {
         public DeleteContact {
             requireId(contactId, "contactId");

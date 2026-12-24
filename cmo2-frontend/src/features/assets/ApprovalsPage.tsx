@@ -15,6 +15,8 @@ import { listStudioFormats } from '../studio/studioApi'
 import EmailPanel, { EbookPanel, EmailHeader } from './EmailPanel'
 import LandingPanel from './LandingPanel'
 import BlogPanel from './BlogPanel'
+import VoiceAgentPanel from './VoiceAgentPanel'
+import WebsitePanel from './WebsitePanel'
 
 const TABS: { status: AssetStatus; label: string }[] = [
   { status: 'PENDING_APPROVAL', label: 'Waiting' },
@@ -228,6 +230,8 @@ function DraftCard({ item, onApproved }: { item: ApprovalItem; onApproved: (asse
       {a.type === 'EMAIL' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <EmailPanel item={item} onDone={refresh} />}
       {a.type === 'LANDING_PAGE' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <LandingPanel item={item} onDone={refresh} />}
       {blogPost(a) && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <BlogPanel item={item} onDone={refresh} />}
+      {a.type === 'VOICE_AGENT' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <VoiceAgentPanel item={item} onDone={refresh} />}
+      {a.type === 'WEBSITE' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <WebsitePanel item={item} onDone={refresh} />}
       {a.type === 'EBOOK' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <EbookPanel item={item} copyText={assetBody(a)} />}
       {a.type === 'EMAIL_SEQUENCE' && (pending || a.status === 'APPROVED') && <SplitPanel item={item} onDone={refresh} />}
       {a.status === 'APPROVED' && !OWN_PANEL.has(a.type) && !blogPost(a) && (
@@ -249,7 +253,7 @@ function useFormat(key: string | null): StudioFormat | undefined {
 }
 
 /** Kinds with their own panel (emails, landing pages, eBooks, sequences), which shows their own history. */
-const OWN_PANEL = new Set(['EMAIL', 'LANDING_PAGE', 'EBOOK', 'EMAIL_SEQUENCE'])
+const OWN_PANEL = new Set(['EMAIL', 'LANDING_PAGE', 'EBOOK', 'EMAIL_SEQUENCE', 'VOICE_AGENT', 'WEBSITE'])
 
 /** Blog posts for the customer's website: Asset Generator posts and Content Studio website articles. */
 function blogPost(a: ApprovalItem['asset']) {

@@ -25,6 +25,19 @@ import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListUsers;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.ReadLocation;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.RemoveContactTags;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.UpdateCustomValue;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.Booking;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.DeleteVoiceAgentAction;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.FollowUpSms;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListCalendars;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListPhoneNumbers;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListVoiceAgents;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListVoices;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListForms;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListWorkflows;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.SaveVoiceAgent;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.SaveVoiceAgentAction;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.Transfer;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.VoiceActionParams;
 import com.cmo2.integrations.repository.PlatformConnectionRepository;
 import com.cmo2.integrations.service.ConnectionService;
 import com.cmo2.shared.audit.AuditService;
@@ -37,6 +50,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -99,7 +113,10 @@ public class GhlActionExecutor {
     private static final Set<GhlCapability> SCOPE_HINTS = Set.of(GhlCapability.LIST_TAGS, GhlCapability.UPLOAD_MEDIA,
             GhlCapability.SAVE_EMAIL_TEMPLATE, GhlCapability.SEND_EMAIL, GhlCapability.CANCEL_SCHEDULED_EMAIL,
             GhlCapability.LIST_BLOGS, GhlCapability.LIST_BLOG_AUTHORS, GhlCapability.LIST_BLOG_CATEGORIES,
-            GhlCapability.CHECK_BLOG_SLUG, GhlCapability.PUBLISH_BLOG_POST, GhlCapability.UPDATE_BLOG_POST);
+            GhlCapability.CHECK_BLOG_SLUG, GhlCapability.PUBLISH_BLOG_POST, GhlCapability.UPDATE_BLOG_POST,
+            GhlCapability.LIST_VOICE_AGENTS, GhlCapability.LIST_PHONE_NUMBERS, GhlCapability.LIST_CALENDARS,
+            GhlCapability.LIST_WORKFLOWS, GhlCapability.SAVE_VOICE_AGENT, GhlCapability.SAVE_VOICE_AGENT_ACTION,
+            GhlCapability.DELETE_VOICE_AGENT_ACTION, GhlCapability.LIST_VOICES, GhlCapability.LIST_FORMS);
 
     private JsonNode dispatch(GhlAction action, String location, String token) {
         if (action instanceof ReadLocation) {
@@ -247,11 +264,118 @@ public class GhlActionExecutor {
             if (link != null) out.put("url", link);
             return out;
         }
+        if (action instanceof ListVoiceAgents l) {
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("locationId", location);
+            query.put("page", l.page());
+            query.put("pageSize", GhlAction.VOICE_AGENT_PAGE);
+            if (l.query() != null) query.put("query", l.query());
+            return gateway.get("/voice-ai/agents", query, token, location);
+        }
+        if (action instanceof ListVoices v) {
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("page", v.page());
+            query.put("pageSize", GhlAction.VOICE_PAGE);
+            if (v.language() != null) query.put("language", v.language());
+            if (v.agentId() != null) query.put("agentId", v.agentId());
+            return gateway.get("/voice-ai/voices", query, token, location);
+        }
+        if (action instanceof ListForms f) {
+            return gateway.get("/forms/", Map.of("locationId", location, "limit", GhlAction.FORM_PAGE, "skip", f.skip()),
+                    token, location);
+        }
+        if (action instanceof ListPhoneNumbers) {
+            return gateway.get("/phone-system/numbers/location/" + location, Map.of("pageSize", 200), token, location);
+        }
+        if (action instanceof ListCalendars) {
+            return gateway.get("/calendars/", Map.of("locationId", location), token, location);
+        }
+        if (action instanceof ListWorkflows) {
+            return gateway.get("/workflows/", Map.of("locationId", location), token, location);
+        }
+        if (action instanceof SaveVoiceAgent a) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            if (a.agentId() == null) body.put("locationId", location);
+            body.put("agentName", a.agentName());
+            body.put("businessName", a.businessName());
+            body.put("welcomeMessage", a.welcomeMessage());
+            body.put("agentPrompt", a.agentPrompt());
+            body.put("language", a.language());
+            body.put("patienceLevel", a.patienceLevel());
+            body.put("maxCallDuration", a.maxCallDurationSeconds());
+            if (a.inboundNumber() != null) body.put("inboundNumber", a.inboundNumber());
+            if (a.voiceId() != null) body.put("voiceId", a.voiceId());
+            if (a.timezone() != null) body.put("timezone", a.timezone());
+            body.put("callEndWorkflowIds", a.callEndWorkflowIds());
+            Map<String, Object> notify = new LinkedHashMap<>();
+            notify.put("admins", a.notifyAdmins());
+            notify.put("allUsers", false);
+            notify.put("contactAssignedUser", false);
+            notify.put("specificUsers", List.of());
+            notify.put("customEmails", List.of());
+            body.put("sendPostCallNotificationTo", notify);
+            JsonNode res = a.agentId() == null
+                    ? gateway.post("/voice-ai/agents", body, token, location)
+                    : gateway.patch("/voice-ai/agents/" + a.agentId(), Map.of("locationId", location), body, token, location);
+            JsonNode agent = res == null ? null : res.has("agent") ? res.get("agent") : res;
+            String id = firstText(agent, "id", "_id");
+            if (id == null && a.agentId() == null) {
+                throw new GhlApiException(0, "GoHighLevel created the voice agent but didn't return its id");
+            }
+            ObjectNode out = JsonNodeFactory.instance.objectNode();
+            out.put("agentId", id != null ? id : a.agentId());
+            return out;
+        }
+        if (action instanceof SaveVoiceAgentAction a) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("agentId", a.agentId());
+            body.put("locationId", location);
+            body.put("actionType", a.params().type());
+            body.put("name", a.name());
+            body.put("actionParameters", actionParameters(a.params()));
+            JsonNode res = a.actionId() == null
+                    ? gateway.post("/voice-ai/actions", body, token, location)
+                    : gateway.put("/voice-ai/actions/" + a.actionId(), body, token, location);
+            JsonNode saved = res == null ? null : res.has("action") ? res.get("action") : res;
+            String id = firstText(saved, "id", "_id");
+            if (id == null && a.actionId() == null) {
+                throw new GhlApiException(0, "GoHighLevel created the call action but didn't return its id");
+            }
+            ObjectNode out = JsonNodeFactory.instance.objectNode();
+            out.put("actionId", id != null ? id : a.actionId());
+            return out;
+        }
+        if (action instanceof DeleteVoiceAgentAction d) {
+            gateway.deleteWithQuery("/voice-ai/actions/" + d.actionId(),
+                    Map.of("locationId", location, "agentId", d.agentId()), token, location);
+            return JsonNodeFactory.instance.objectNode().put("deleted", d.actionId());
+        }
         if (action instanceof CancelScheduledEmail c) {
             return gateway.delete("/conversations/messages/" + c.messageId() + "/schedule", null, token, location);
         }
         throw new ApiException(HttpStatus.NOT_IMPLEMENTED,
                 action.capability() + " passed its safety check but is not wired to GoHighLevel yet");
+    }
+
+    /** The {@code actionParameters} GHL requires for each call action type. */
+    static Map<String, Object> actionParameters(VoiceActionParams params) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (params instanceof Booking b) {
+            out.put("calendarId", b.calendarId());
+            out.put("daysOfOfferingDates", b.daysOfOfferingDates());
+            out.put("slotsPerDay", b.slotsPerDay());
+            out.put("hoursBetweenSlots", b.hoursBetweenSlots());
+        } else if (params instanceof Transfer t) {
+            out.put("triggerPrompt", t.triggerPrompt());
+            out.put("transferToType", "number");
+            out.put("transferToValue", t.number());
+            out.put("triggerMessage", t.triggerMessage());
+        } else if (params instanceof FollowUpSms m) {
+            out.put("triggerPrompt", m.triggerPrompt());
+            out.put("triggerMessage", m.triggerMessage());
+            out.put("messageBody", m.messageBody());
+        }
+        return out;
     }
 
     /** The first of {@code fields} that is a non-blank text value at the top of {@code node}. */

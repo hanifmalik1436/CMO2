@@ -22,6 +22,8 @@ const TYPES: { key: AssetTypeKey; label: string }[] = [
   { key: 'LANDING_PAGE', label: 'Landing Page' },
   { key: 'SMS_CAMPAIGN', label: 'SMS Campaign' },
   { key: 'CHATBOT_SCRIPT', label: 'Chatbot Script' },
+  { key: 'VOICE_AGENT', label: 'Voice AI Agent' },
+  { key: 'WEBSITE', label: 'Website' },
 ]
 const TYPE_KEYS = new Set<string>(TYPES.map((t) => t.key))
 const typeLabel = (type: string) => TYPES.find((t) => t.key === type)?.label ?? type.replace(/_/g, ' ').toLowerCase()
@@ -252,8 +254,14 @@ export default function AssetGeneratorPage() {
                   disabled={companyId === null || generate.isPending || duplicateWarning != null}
                   onClick={onGenerate}
                 >
-                  {generate.isPending ? 'Generating…' : `✦ Generate ${typeLabel(type)}`}
+                  {generate.isPending ? (type === 'WEBSITE' ? 'Writing 6 pages…' : 'Generating…') : `✦ Generate ${typeLabel(type)}`}
                 </button>
+                {type === 'WEBSITE' && (
+                  <p className="mt-2 text-xs text-gray-500">
+                    Writes 6 pages (Home, Services, About Us, Contact Us, FAQ, Get started) and adds a Thank you page and a
+                    Privacy Policy template. Takes a few minutes. Open it in Approvals to see the pages.
+                  </p>
+                )}
                 {duplicateWarning && (
                   <div role="alert" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
                     <p>

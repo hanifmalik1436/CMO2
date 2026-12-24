@@ -13,6 +13,7 @@ import com.cmo2.assets.dto.AssetDtos.AssetResponse;
 import com.cmo2.assets.dto.AssetDtos.GenerateResponse;
 import com.cmo2.assets.events.AssetGeneratedEvent;
 import com.cmo2.assets.repository.AssetRepository;
+import com.cmo2.assets.website.WebsiteContent;
 import com.cmo2.customers.service.CustomerIdentityService;
 import com.cmo2.customers.service.CustomerProfileService;
 import com.cmo2.shared.audit.AuditService;
@@ -133,6 +134,7 @@ public class GenerationService {
         AssetType type = parseType(typeName);
         Company company = TenantGuard.owned(companyRepository.findById(companyId))
                 .orElseThrow(() -> ApiException.notFound("Company not found"));
+        if (type == AssetType.WEBSITE) return generateWebsite(company, brief);
 
         AiResult enResult = aiService.generate(
                 prompts.forGeneration(type.name(), type.displayName, company.getName(),
@@ -157,6 +159,49 @@ public class GenerationService {
                 type.displayName + (spanish ? " (EN; Spanish when approved)" : " (EN only)") + " for company " + companyId);
 
         return new GenerateResponse(AssetResponse.of(english), null, null);
+    }
+
+    /**
+     * A website: one AI call per page (each metered and budget-checked, sharing a cached prefix),
+     * then CMO²'s own Thank you and Privacy Policy pages, saved as one draft. If a page fails,
+     * nothing is saved and the error names the page. Websites get no Spanish copy.
+     */
+    private GenerateResponse generateWebsite(Company company, String brief) {
+        Long companyId = company.getId();
+        String identityBlock = identity.identityBlock(company.getTenantId(), companyId);
+        StringBuilder body = new StringBuilder();
+        long tokens = 0;
+        String model = null;
+        for (PromptRegistry.WebsitePage page : PromptRegistry.WEBSITE_PAGES) {
+            AiResult r;
+            try {
+                r = aiService.generate(prompts.forWebsitePage(page, company.getName(), identityBlock, brief));
+            } catch (ApiException e) {
+                throw new ApiException(e.getStatus(), "Writing the " + page.title() + " page failed, so no website was saved: "
+                        + e.getMessage());
+            }
+            tokens += r.totalTokens();
+            model = r.model();
+            body.append(WebsiteContent.marker(page.title(), page.path())).append('\n').append(r.text().strip()).append("\n\n");
+        }
+        body.append(WebsiteContent.fixedPages(company.getName()));
+
+        String title = AssetType.WEBSITE.displayName + " — " + company.getName();
+        Asset site = new Asset();
+        site.setCompanyId(companyId);
+        site.setType(AssetType.WEBSITE);
+        site.setLanguage(Language.EN);
+        site.setStatus(AssetStatus.PENDING_APPROVAL);
+        site.setTitle(title);
+        site.setVersion(1);
+        site.setTokensUsed((int) Math.min(Integer.MAX_VALUE, tokens));
+        site.setContentJson(translator.toContentJson(title, Language.EN, body.toString(), model, false));
+        site = assetRepository.save(site);
+
+        events.publishEvent(new AssetGeneratedEvent(TenantContext.getTenantId(), companyId, site.getId(), AssetType.WEBSITE.name()));
+        audit.record("ASSET_GENERATED", "Asset", String.valueOf(site.getId()),
+                "Website (" + (PromptRegistry.WEBSITE_PAGES.size() + 2) + " pages, EN only) for company " + companyId);
+        return new GenerateResponse(AssetResponse.of(site), null, null);
     }
 
     /**
@@ -211,6 +256,9 @@ public class GenerationService {
                 .orElseThrow(() -> ApiException.notFound("Asset not found"));
         if (english.getLanguage() != Language.EN || english.getParentAssetId() != null) {
             throw ApiException.conflict("Only an English original can be translated");
+        }
+        if (english.getType() == AssetType.WEBSITE) {
+            throw ApiException.conflict("Websites aren't translated yet");
         }
         if (english.getStatus() == AssetStatus.REJECTED) {
             throw ApiException.conflict("This draft was rejected");
