@@ -101,7 +101,6 @@ public final class AssetDtos {
     /** An agent, phone number, calendar or workflow in the customer's GHL. */
     public record VoiceOption(String id, String name) {}
 
-    /** A voice from GHL's library, with a short audio sample when GHL gives one. */
     /** One page of a website: where it goes in GHL, its file in the ZIP, and whether the owner pasted it. */
     public record WebsitePageInfo(int index, String title, String path, String fileName, boolean pasted, String liveUrl) {}
 
@@ -123,6 +122,7 @@ public final class AssetDtos {
     /** A page pasted into GHL (or not), with the live page's https link. */
     public record WebsitePageMarkRequest(boolean pasted, @Size(max = 2048) String liveUrl) {}
 
+    /** A voice from GHL's library, with a short audio sample when GHL gives one. */
     public record VoiceChoice(String id, String name, String gender, String accent, String previewUrl, boolean recommended) {}
 
     /**
@@ -174,6 +174,46 @@ public final class AssetDtos {
                     transferNumber, followUpSms, workflowIds, confirmRetry, null);
         }
     }
+
+    /** One question and answer of a chat agent's FAQ. */
+    public record ChatFaq(String question, String answer) {}
+
+    /**
+     * What the chat agent panel needs: the customer's chat agents, calendars, workflows and users
+     * (with a note for any list GHL refused), the approved draft as GHL will get it, why it can't
+     * be pushed yet, and the latest attempt (its settings hold the last choices).
+     */
+    public record ChatAgentOptionsResponse(boolean live, List<VoiceOption> agents, List<VoiceOption> calendars,
+                                           List<VoiceOption> workflows, List<VoiceOption> users, List<String> listProblems,
+                                           String botName, String greeting, List<ChatFaq> faqs, String prompt,
+                                           String handoffWhen, String stopWhen, String language, List<String> channels,
+                                           String problem, DeploymentResponse latest) {}
+
+    /** Booking from the chat: a calendar, and whether the agent only sends its booking link. */
+    public record ChatBookingRequest(@NotBlank @Size(max = 64) String calendarId, boolean onlySendLink) {}
+
+    /**
+     * Push an approved chat agent to GHL Conversation AI. {@code agentId} null creates a new agent,
+     * otherwise that agent is updated. {@code auto-pilot} replies to real contacts on its own, so it
+     * needs {@code confirmLive}. Each action is optional.
+     */
+    public record ChatPushRequest(
+            @Size(max = 64) String agentId,
+            @NotBlank @Size(max = 40) String agentName,
+            @NotBlank @jakarta.validation.constraints.Pattern(regexp = "off|suggestive|auto-pilot") String mode,
+            @jakarta.validation.constraints.NotEmpty @Size(max = 7)
+            List<@NotBlank @jakarta.validation.constraints.Pattern(regexp = "WebChat|Live_Chat|FB|IG|SMS|WhatsApp|Email") String> channels,
+            @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(300) int waitSeconds,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int autoPilotMaxMessages,
+            boolean confirmLive,
+            boolean pushFaqs,
+            @jakarta.validation.Valid ChatBookingRequest booking,
+            boolean handover,
+            @Size(max = 64) String handoverUserId,
+            @Size(max = 5) List<@NotBlank @Size(max = 100) String> handoverTags,
+            boolean stopBot,
+            @Size(max = 10) List<@NotBlank @Size(max = 64) String> workflowIds,
+            boolean confirmRetry) {}
 
     /** The email drafts made from a sequence; each waits for approval. */
     public record SplitResponse(List<AssetResponse> emails) {}

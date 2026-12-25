@@ -60,6 +60,7 @@ public class StubAiProvider implements AiProvider {
                 case "SMS_CAMPAIGN" -> smsCampaign();
                 case "SOCIAL_MEDIA" -> socialPack();
                 case "VOICE_AGENT" -> voiceAgent();
+                case "CHATBOT_SCRIPT" -> chatAgent();
                 default -> genericAsset(kind);
             };
         }
@@ -260,6 +261,46 @@ public class StubAiProvider implements AiProvider {
     }
 
     /** Demo Voice AI agent in the layout the voice agent panel reads. */
+    private String chatAgent() {
+        return """
+                Bot name: Website Assistant
+                Greeting: Hi there! I'm the team's AI assistant. What can I help you with today?
+
+                ## Role and goal
+                You answer the business's website chat and messages. Your main goal is to book people in for a free first visit.
+
+                ## Who usually writes
+                Busy people who want results but worry about time, cost and feeling out of place.
+
+                ## How to write
+                Warm, upbeat and brief: one to three sentences, one question at a time. Repeat details back to confirm them.
+
+                ## Questions to ask
+                Ask for their name, the best phone number or email, what they'd like help with, and the best time for a visit.
+
+                ## FAQ
+                ### What do you offer?
+                Friendly, personal coaching that helps people reach their goals at their own pace.
+                ### How do I get started?
+                Book a free first visit and we'll talk through what you'd like to achieve.
+                ### Is it suitable for beginners?
+                Yes. Most people who come to us are just starting out, and everything is adapted to you.
+                ### Can someone call me back?
+                Of course. Share your name and number and someone from the team will be in touch.
+                ### What should I bring to my first visit?
+                Just comfortable clothes and any questions you have.
+
+                ## Objections
+                If they say they're too busy, mention that a first visit is short and can fit around their day.
+
+                ## When to book or hand off
+                Offer a booking once you know what they want. If they ask for a person, hand the chat over.
+
+                Handoff when: The person asks to talk to someone, is unhappy, or asks about billing.
+                Stop when: The person says goodbye or that they don't need anything else.
+                """;
+    }
+
     private String voiceAgent() {
         return """
                 Agent name: Front Desk Assistant

@@ -272,6 +272,75 @@ export interface VoicePushInput {
   voiceId: string | null
 }
 
+/** GHL Conversation AI modes: off, suggestive (drafts replies for the team) or auto-pilot (replies itself). */
+export type ChatMode = 'off' | 'suggestive' | 'auto-pilot'
+
+export interface ChatFaq {
+  question: string
+  answer: string
+}
+
+/** What the chat agent panel needs: the customer's chat agents, calendars, workflows and users, and the agent as GHL will get it. */
+export interface ChatAgentOptions {
+  live: boolean
+  agents: VoiceOption[]
+  calendars: VoiceOption[]
+  workflows: VoiceOption[]
+  users: VoiceOption[]
+  /** Lists GHL refused (usually a missing scope). */
+  listProblems: string[]
+  botName: string | null
+  greeting: string | null
+  faqs: ChatFaq[]
+  /** The full prompt: the customer's facts, the approved script, the fixed rules (FAQ in the knowledge base). */
+  prompt: string | null
+  handoffWhen: string | null
+  stopWhen: string | null
+  language: string
+  /** Every channel GHL accepts, e.g. WebChat, Live_Chat, FB, IG, SMS, WhatsApp, Email. */
+  channels: string[]
+  problem: string | null
+  latest: AssetDeployment | null
+}
+
+/** A chat agent push's choices, as stored on the deployment. */
+export interface ChatAgentSettings {
+  agentId?: string
+  agentName?: string
+  mode?: ChatMode
+  channels?: string[]
+  waitSeconds?: number
+  autoPilotMaxMessages?: number
+  pushFaqs?: boolean
+  knowledgeBaseId?: string
+  faqCount?: number
+  booking?: { calendarId: string; onlySendLink: boolean }
+  handover?: boolean
+  handoverUserId?: string
+  handoverTags?: string[]
+  stopBot?: boolean
+  workflowIds?: string[]
+  actions?: Partial<Record<'BOOKING' | 'HANDOVER' | 'STOP' | 'WORKFLOW', string>>
+}
+
+export interface ChatPushInput {
+  agentId: string | null
+  agentName: string
+  mode: ChatMode
+  channels: string[]
+  waitSeconds: number
+  autoPilotMaxMessages: number
+  confirmLive: boolean
+  pushFaqs: boolean
+  booking: { calendarId: string; onlySendLink: boolean } | null
+  handover: boolean
+  handoverUserId: string | null
+  handoverTags: string[]
+  stopBot: boolean
+  workflowIds: string[]
+  confirmRetry: boolean
+}
+
 /** One page of a website: its GHL path, its file in the ZIP, and whether it's been pasted into GHL. */
 export interface WebsitePageInfo {
   index: number

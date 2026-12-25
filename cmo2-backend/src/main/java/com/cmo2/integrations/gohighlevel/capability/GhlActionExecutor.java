@@ -38,6 +38,20 @@ import com.cmo2.integrations.gohighlevel.capability.GhlAction.SaveVoiceAgent;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.SaveVoiceAgentAction;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.Transfer;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.VoiceActionParams;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ChatActionParams;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ChatBooking;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ChatWorkflow;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.DeleteChatAgentAction;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.DeleteKnowledgeFaq;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.HumanHandover;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListChatAgents;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListKnowledgeBases;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListKnowledgeFaqs;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.SaveChatAgent;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.SaveChatAgentAction;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.SaveKnowledgeBase;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.SaveKnowledgeFaq;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.StopBot;
 import com.cmo2.integrations.repository.PlatformConnectionRepository;
 import com.cmo2.integrations.service.ConnectionService;
 import com.cmo2.shared.audit.AuditService;
@@ -116,7 +130,10 @@ public class GhlActionExecutor {
             GhlCapability.CHECK_BLOG_SLUG, GhlCapability.PUBLISH_BLOG_POST, GhlCapability.UPDATE_BLOG_POST,
             GhlCapability.LIST_VOICE_AGENTS, GhlCapability.LIST_PHONE_NUMBERS, GhlCapability.LIST_CALENDARS,
             GhlCapability.LIST_WORKFLOWS, GhlCapability.SAVE_VOICE_AGENT, GhlCapability.SAVE_VOICE_AGENT_ACTION,
-            GhlCapability.DELETE_VOICE_AGENT_ACTION, GhlCapability.LIST_VOICES, GhlCapability.LIST_FORMS);
+            GhlCapability.DELETE_VOICE_AGENT_ACTION, GhlCapability.LIST_VOICES, GhlCapability.LIST_FORMS,
+            GhlCapability.LIST_CHAT_AGENTS, GhlCapability.LIST_KNOWLEDGE_BASES, GhlCapability.LIST_KNOWLEDGE_FAQS,
+            GhlCapability.SAVE_CHAT_AGENT, GhlCapability.SAVE_CHAT_AGENT_ACTION, GhlCapability.DELETE_CHAT_AGENT_ACTION,
+            GhlCapability.SAVE_KNOWLEDGE_BASE, GhlCapability.SAVE_KNOWLEDGE_FAQ, GhlCapability.DELETE_KNOWLEDGE_FAQ);
 
     private JsonNode dispatch(GhlAction action, String location, String token) {
         if (action instanceof ReadLocation) {
@@ -350,6 +367,100 @@ public class GhlActionExecutor {
                     Map.of("locationId", location, "agentId", d.agentId()), token, location);
             return JsonNodeFactory.instance.objectNode().put("deleted", d.actionId());
         }
+        if (action instanceof ListChatAgents l) {
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("limit", GhlAction.CHAT_AGENT_PAGE);
+            if (l.startAfter() != null) query.put("startAfter", l.startAfter());
+            if (l.query() != null) query.put("query", l.query());
+            return gateway.get("/conversation-ai/agents/search", query, token, location);
+        }
+        if (action instanceof ListKnowledgeBases k) {
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("locationId", location);
+            query.put("limit", 50);
+            if (k.query() != null) query.put("query", k.query());
+            return gateway.get("/knowledge-bases/", query, token, location);
+        }
+        if (action instanceof ListKnowledgeFaqs f) {
+            return gateway.get("/knowledge-bases/faqs", Map.of("knowledgeBaseId", f.knowledgeBaseId(), "locationId", location,
+                    "limit", GhlAction.FAQ_PAGE, "offset", f.offset()), token, location);
+        }
+        if (action instanceof SaveChatAgent a) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("name", a.name());
+            body.put("businessName", a.businessName());
+            body.put("mode", a.mode());
+            body.put("channels", a.channels());
+            body.put("waitTime", a.waitSeconds());
+            body.put("waitTimeUnit", "seconds");
+            body.put("sleepOnManualMessage", a.sleepOnManualMessage());
+            body.put("personality", a.personality());
+            body.put("goal", a.goal());
+            body.put("instructions", a.instructions());
+            body.put("fullPrompt", a.fullPrompt());
+            body.put("autoPilotMaxMessages", a.autoPilotMaxMessages());
+            body.put("knowledgeBaseIds", a.knowledgeBaseIds());
+            JsonNode res = a.agentId() == null
+                    ? gateway.post("/conversation-ai/agents", body, token, location)
+                    : gateway.put("/conversation-ai/agents/" + a.agentId(), body, token, location);
+            JsonNode agent = res == null ? null : res.has("agent") ? res.get("agent") : res.has("data") ? res.get("data") : res;
+            String id = firstText(agent, "id", "_id");
+            if (id == null && a.agentId() == null) {
+                throw new GhlApiException(0, "GoHighLevel created the chat agent but didn't return its id");
+            }
+            return JsonNodeFactory.instance.objectNode().put("agentId", id != null ? id : a.agentId());
+        }
+        if (action instanceof SaveChatAgentAction a) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("type", a.params().type());
+            body.put("name", a.name().strip());
+            body.put("details", chatActionDetails(a.params()));
+            String base = "/conversation-ai/agents/" + a.agentId() + "/actions";
+            JsonNode res = a.actionId() == null
+                    ? gateway.post(base, body, token, location)
+                    : gateway.put(base + "/" + a.actionId(), body, token, location);
+            JsonNode saved = res == null ? null : res.has("data") ? res.get("data") : res;
+            String id = firstText(saved, "id", "_id");
+            if (id == null && a.actionId() == null) {
+                throw new GhlApiException(0, "GoHighLevel created the chat action but didn't return its id");
+            }
+            return JsonNodeFactory.instance.objectNode().put("actionId", id != null ? id : a.actionId());
+        }
+        if (action instanceof DeleteChatAgentAction d) {
+            gateway.delete("/conversation-ai/agents/" + d.agentId() + "/actions/" + d.actionId(), null, token, location);
+            return JsonNodeFactory.instance.objectNode().put("deleted", d.actionId());
+        }
+        if (action instanceof SaveKnowledgeBase k) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("name", k.name());
+            if (k.description() != null) body.put("description", k.description());
+            body.put("locationId", location);
+            JsonNode res = gateway.post("/knowledge-bases/", body, token, location);
+            String id = firstText(res == null ? null : res.has("data") ? res.get("data") : res, "id", "_id");
+            if (id == null) throw new GhlApiException(0, "GoHighLevel created the knowledge base but didn't return its id");
+            return JsonNodeFactory.instance.objectNode().put("knowledgeBaseId", id);
+        }
+        if (action instanceof SaveKnowledgeFaq f) {
+            if (f.faqId() != null) {
+                gateway.put("/knowledge-bases/faqs/" + f.faqId(), Map.of("question", f.question(), "answer", f.answer()),
+                        token, location);
+                return JsonNodeFactory.instance.objectNode().put("faqId", f.faqId());
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("locationId", location);
+            body.put("question", f.question());
+            body.put("answer", f.answer());
+            body.put("knowledgeBaseId", f.knowledgeBaseId());
+            JsonNode res = gateway.post("/knowledge-bases/faqs", body, token, location);
+            String id = firstText(res == null ? null : res.has("faq") ? res.get("faq") : res.has("data") ? res.get("data") : res,
+                    "id", "_id");
+            if (id == null) throw new GhlApiException(0, "GoHighLevel created the FAQ but didn't return its id");
+            return JsonNodeFactory.instance.objectNode().put("faqId", id);
+        }
+        if (action instanceof DeleteKnowledgeFaq f) {
+            gateway.delete("/knowledge-bases/faqs/" + f.faqId(), null, token, location);
+            return JsonNodeFactory.instance.objectNode().put("deleted", f.faqId());
+        }
         if (action instanceof CancelScheduledEmail c) {
             return gateway.delete("/conversations/messages/" + c.messageId() + "/schedule", null, token, location);
         }
@@ -374,6 +485,43 @@ public class GhlActionExecutor {
             out.put("triggerPrompt", m.triggerPrompt());
             out.put("triggerMessage", m.triggerMessage());
             out.put("messageBody", m.messageBody());
+        }
+        return out;
+    }
+
+    /** The {@code details} GHL requires for each chat action type. */
+    static Map<String, Object> chatActionDetails(ChatActionParams params) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (params instanceof ChatBooking b) {
+            out.put("calendarId", b.calendarId());
+            out.put("onlySendLink", b.onlySendLink());
+            // GHL refuses any of these with onlySendLink; CMO² leaves them for the owner to set in GHL.
+            out.put("triggerWorkflow", false);
+            out.put("sleepAfterBooking", false);
+            out.put("transferBot", false);
+            out.put("rescheduleEnabled", false);
+            out.put("cancelEnabled", false);
+        } else if (params instanceof HumanHandover h) {
+            out.put("enabled", true);
+            out.put("handoverType", "custom");
+            out.put("triggerCondition", h.triggerCondition());
+            out.put("examples", h.examples());
+            if (h.assignToUserId() != null) out.put("assignToUserId", h.assignToUserId());
+            out.put("skipAssignToUser", h.assignToUserId() == null);
+            out.put("createTask", true);
+            out.put("reactivateEnabled", false);
+            out.put("finalMessage", h.finalMessage());
+            out.put("tags", h.tags());
+        } else if (params instanceof StopBot s) {
+            out.put("enabled", true);
+            out.put("stopBotDetectionType", "Custom");
+            out.put("stopBotTriggerCondition", s.triggerCondition());
+            out.put("stopBotExamples", s.examples());
+            out.put("reactivateEnabled", false);
+            out.put("finalMessage", s.finalMessage());
+        } else if (params instanceof ChatWorkflow w) {
+            out.put("workflowIds", w.workflowIds());
+            out.put("triggerCondition", w.triggerCondition());
         }
         return out;
     }

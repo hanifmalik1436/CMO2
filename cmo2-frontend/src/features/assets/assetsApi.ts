@@ -1,6 +1,6 @@
 import { api } from '../../lib/api'
 import type {
-  AiUsage, ApprovalItem, Asset, AssetDeployment, AssetStatus, BlogOptions, BlogPublishInput, EmailAudience, EmailInfo, VoiceAgentOptions, VoicePushInput,
+  AiUsage, ApprovalItem, Asset, AssetDeployment, AssetStatus, BlogOptions, BlogPublishInput, EmailAudience, EmailInfo, VoiceAgentOptions, VoicePushInput, ChatAgentOptions, ChatPushInput,
   EmailSend, EmailSends, GenerateResult, GhlTags, PublishOptions, SocialAccounts, WebsiteOptions, WebsiteSettingsInput,
 } from '../../lib/types'
 
@@ -230,4 +230,14 @@ export async function voiceAgentOptions(assetId: number): Promise<VoiceAgentOpti
 
 export async function pushVoiceAgent(assetId: number, input: VoicePushInput): Promise<AssetDeployment> {
   return (await api.post<AssetDeployment>(`/api/assets/${assetId}/voice-agent/push`, input)).data
+}
+
+// ---------------------------------------------------------------- Chat agents (GHL Conversation AI)
+
+export async function chatAgentOptions(assetId: number): Promise<ChatAgentOptions> {
+  return (await api.get<ChatAgentOptions>(`/api/assets/${assetId}/chat-agent/options`)).data
+}
+
+export async function pushChatAgent(assetId: number, input: ChatPushInput): Promise<AssetDeployment> {
+  return (await api.post<AssetDeployment>(`/api/assets/${assetId}/chat-agent/push`, input)).data
 }

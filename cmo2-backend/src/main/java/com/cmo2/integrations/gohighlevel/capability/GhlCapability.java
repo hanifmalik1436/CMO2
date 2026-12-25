@@ -46,6 +46,24 @@ public enum GhlCapability {
     SAVE_VOICE_AGENT_ACTION(RiskTier.CLIENT_FACING, "voice-ai-agent-goals.write"),
     /** Removes a call action CMO² created earlier, when the owner unticks it. */
     DELETE_VOICE_AGENT_ACTION(RiskTier.CLIENT_FACING, "voice-ai-agent-goals.write"),
+    LIST_CHAT_AGENTS(RiskTier.READ, "conversation-ai.readonly"),
+    LIST_KNOWLEDGE_BASES(RiskTier.READ, "knowledge-bases.readonly"),
+    LIST_KNOWLEDGE_FAQS(RiskTier.READ, "knowledge-bases.readonly"),
+    /**
+     * Creates or updates a Conversation AI (chat) agent. Client-facing: in suggestive or auto-pilot
+     * mode it drafts or sends replies to the customer's contacts.
+     */
+    SAVE_CHAT_AGENT(RiskTier.CLIENT_FACING, "conversation-ai.write"),
+    /** Creates or updates one of a chat agent's actions (booking, handover, stop, workflow). */
+    SAVE_CHAT_AGENT_ACTION(RiskTier.CLIENT_FACING, "conversation-ai.write"),
+    /** Removes a chat agent action CMO² created earlier, when the owner unticks it. */
+    DELETE_CHAT_AGENT_ACTION(RiskTier.CLIENT_FACING, "conversation-ai.write"),
+    /** Creates the knowledge base CMO² keeps a chat agent's FAQs in. */
+    SAVE_KNOWLEDGE_BASE(RiskTier.CLIENT_FACING, "knowledge-bases.write"),
+    /** Creates or updates one FAQ: a live chat agent answers from it. */
+    SAVE_KNOWLEDGE_FAQ(RiskTier.CLIENT_FACING, "knowledge-bases.write"),
+    /** Removes an FAQ from a knowledge base CMO² manages. */
+    DELETE_KNOWLEDGE_FAQ(RiskTier.CLIENT_FACING, "knowledge-bases.write"),
     DELETE_CONTACT(RiskTier.DESTRUCTIVE, "contacts.write");
 
     public final RiskTier tier;

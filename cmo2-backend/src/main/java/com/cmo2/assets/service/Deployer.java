@@ -111,6 +111,9 @@ public class Deployer {
         if (asset.getType() == AssetType.WEBSITE) {
             throw ApiException.conflict("Use the website panel: download the ZIP or paste each page into the customer's GHL website");
         }
+        if (asset.getType() == AssetType.CHATBOT_SCRIPT) {
+            throw ApiException.conflict("Use the chat agent panel to push this agent to the customer's GHL Conversation AI");
+        }
         if (asset.getType() == AssetType.VOICE_AGENT) {
             throw ApiException.conflict("Use the voice agent panel to push this agent to the customer's GHL Voice AI");
         }

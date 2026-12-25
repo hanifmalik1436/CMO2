@@ -417,6 +417,191 @@ public sealed interface GhlAction {
         public GhlCapability capability() { return GhlCapability.DELETE_VOICE_AGENT_ACTION; }
     }
 
+    // ---- Conversation AI (chat agents) and knowledge bases ---------------------------------
+
+    /** GHL's chat agent modes: off, suggestive (drafts replies for the team) and auto-pilot (replies itself). */
+    Set<String> CHAT_MODES = Set.of("off", "suggestive", "auto-pilot");
+    /** The channels a chat agent can work on, as GHL names them. */
+    List<String> CHAT_CHANNELS = List.of("WebChat", "Live_Chat", "FB", "IG", "SMS", "WhatsApp", "Email");
+    int MAX_CHAT_AGENT_NAME = 40;
+    int MAX_CHAT_PROMPT = 20_000;
+    int MAX_CHAT_FIELD = 2_000;
+    int MAX_CHAT_WAIT_SECONDS = 300;
+    int MAX_CHAT_WORKFLOWS = 10;
+    int CHAT_AGENT_PAGE = 50;
+    int FAQ_PAGE = 100;
+    int MAX_FAQS = 30;
+    int MAX_FAQ_QUESTION = 300;
+    int MAX_FAQ_ANSWER = 2_000;
+    int MAX_KNOWLEDGE_BASE_NAME = 100;
+
+    /** The sub-account's chat agents, 50 a page after {@code startAfter}, optionally by name (sent in lower case). */
+    record ListChatAgents(String query, String startAfter) implements GhlAction {
+        public ListChatAgents {
+            query = query == null || query.isBlank() ? null : query.strip().toLowerCase(java.util.Locale.ROOT);
+            if (query != null && query.length() > MAX_CHAT_AGENT_NAME) query = query.substring(0, MAX_CHAT_AGENT_NAME);
+            if (startAfter != null) requireId(startAfter, "startAfter");
+        }
+        public GhlCapability capability() { return GhlCapability.LIST_CHAT_AGENTS; }
+    }
+
+    /** The sub-account's knowledge bases whose name contains {@code query}. */
+    record ListKnowledgeBases(String query) implements GhlAction {
+        public ListKnowledgeBases {
+            if (query != null && (query.isBlank() || query.length() > MAX_KNOWLEDGE_BASE_NAME)) query = null;
+        }
+        public GhlCapability capability() { return GhlCapability.LIST_KNOWLEDGE_BASES; }
+    }
+
+    /** One page of a knowledge base's FAQs, 100 at a time from {@code offset}. */
+    record ListKnowledgeFaqs(String knowledgeBaseId, int offset) implements GhlAction {
+        public ListKnowledgeFaqs {
+            requireId(knowledgeBaseId, "knowledgeBaseId");
+            requireOffset(offset);
+        }
+        public GhlCapability capability() { return GhlCapability.LIST_KNOWLEDGE_FAQS; }
+    }
+
+    /**
+     * Creates a chat agent ({@code agentId} null) or updates one, always with every field, so an
+     * update never depends on how GHL merges a partial one. {@code fullPrompt} is what the agent
+     * follows; personality, goal and instructions are sent too because GHL requires them.
+     */
+    record SaveChatAgent(String agentId, String name, String businessName, String mode, List<String> channels,
+                         String personality, String goal, String instructions, String fullPrompt, int waitSeconds,
+                         boolean sleepOnManualMessage, int autoPilotMaxMessages, List<String> knowledgeBaseIds)
+            implements GhlAction {
+        public SaveChatAgent {
+            if (agentId != null) requireId(agentId, "agentId");
+            requireText(name, MAX_CHAT_AGENT_NAME, "the agent name");
+            requireText(businessName, 200, "the business name");
+            if (!CHAT_MODES.contains(mode)) throw new IllegalArgumentException("the mode must be off, suggestive or auto-pilot");
+            channels = channels == null ? List.of() : List.copyOf(new java.util.LinkedHashSet<>(channels));
+            if (channels.isEmpty()) throw new IllegalArgumentException("pick at least one channel");
+            for (String c : channels) {
+                if (!CHAT_CHANNELS.contains(c)) throw new IllegalArgumentException("unknown channel " + c);
+            }
+            requireText(personality, MAX_CHAT_FIELD, "the agent's personality");
+            requireText(goal, MAX_CHAT_FIELD, "the agent's goal");
+            requireText(instructions, MAX_CHAT_PROMPT, "the agent's instructions");
+            requireText(fullPrompt, MAX_CHAT_PROMPT, "the agent's prompt");
+            if (waitSeconds < 0 || waitSeconds > MAX_CHAT_WAIT_SECONDS) {
+                throw new IllegalArgumentException("the reply delay must be 0 to " + MAX_CHAT_WAIT_SECONDS + " seconds");
+            }
+            if (autoPilotMaxMessages < 1 || autoPilotMaxMessages > 100) {
+                throw new IllegalArgumentException("auto-pilot must stop after 1 to 100 messages");
+            }
+            knowledgeBaseIds = knowledgeBaseIds == null ? List.of() : List.copyOf(knowledgeBaseIds);
+            if (knowledgeBaseIds.size() > 5) throw new IllegalArgumentException("at most 5 knowledge bases");
+            for (String k : knowledgeBaseIds) requireId(k, "knowledgeBaseId");
+        }
+        public GhlCapability capability() { return GhlCapability.SAVE_CHAT_AGENT; }
+    }
+
+    /** What one chat agent action does; each type carries exactly the fields GHL requires for it. */
+    sealed interface ChatActionParams permits ChatBooking, HumanHandover, StopBot, ChatWorkflow {
+        /** GHL's action {@code type}. */
+        String type();
+    }
+
+    /**
+     * Books in one of the sub-account's calendars, or only sends its booking link. GHL refuses the
+     * after-booking options with {@code onlySendLink}, so CMO² always sends them off.
+     */
+    record ChatBooking(String calendarId, boolean onlySendLink) implements ChatActionParams {
+        public ChatBooking { requireId(calendarId, "calendarId"); }
+        public String type() { return "appointmentBooking"; }
+    }
+
+    /** Passes the conversation to a person and sends a last message. */
+    record HumanHandover(String triggerCondition, List<String> examples, String finalMessage, String assignToUserId,
+                         List<String> tags) implements ChatActionParams {
+        public HumanHandover {
+            requireText(triggerCondition, MAX_VOICE_TRIGGER, "when to hand over");
+            examples = examples == null ? List.of() : List.copyOf(examples);
+            if (examples.isEmpty()) throw new IllegalArgumentException("a handover needs example phrases");
+            for (String e : examples) requireText(e, 100, "a handover example");
+            requireText(finalMessage, MAX_VOICE_MESSAGE, "what the agent says before handing over");
+            if (assignToUserId != null) requireId(assignToUserId, "assignToUserId");
+            tags = tags == null || tags.isEmpty() ? List.of() : requireTags(tags);
+        }
+        public String type() { return "humanHandOver"; }
+    }
+
+    /** Stops the agent when the conversation is over. */
+    record StopBot(String triggerCondition, List<String> examples, String finalMessage) implements ChatActionParams {
+        public StopBot {
+            requireText(triggerCondition, MAX_VOICE_TRIGGER, "when to stop");
+            examples = examples == null ? List.of() : List.copyOf(examples);
+            if (examples.size() < 2) throw new IllegalArgumentException("stopping needs at least 2 example phrases");
+            for (String e : examples) requireText(e, 100, "a stop example");
+            requireText(finalMessage, MAX_VOICE_MESSAGE, "the agent's last message");
+        }
+        public String type() { return "stopBot"; }
+    }
+
+    /** Starts the chosen workflows when the condition is met (e.g. the contact shares their details). */
+    record ChatWorkflow(List<String> workflowIds, String triggerCondition) implements ChatActionParams {
+        public ChatWorkflow {
+            workflowIds = workflowIds == null ? List.of() : List.copyOf(workflowIds);
+            if (workflowIds.isEmpty() || workflowIds.size() > MAX_CHAT_WORKFLOWS) {
+                throw new IllegalArgumentException("pick 1 to " + MAX_CHAT_WORKFLOWS + " workflows");
+            }
+            for (String w : workflowIds) requireId(w, "workflowId");
+            requireText(triggerCondition, MAX_VOICE_TRIGGER, "when to start the workflows");
+        }
+        public String type() { return "triggerWorkflow"; }
+    }
+
+    /** Creates ({@code actionId} null) or replaces one action on a chat agent. */
+    record SaveChatAgentAction(String actionId, String agentId, String name, ChatActionParams params)
+            implements GhlAction {
+        public SaveChatAgentAction {
+            if (actionId != null) requireId(actionId, "actionId");
+            requireId(agentId, "agentId");
+            if (name == null || name.strip().length() < 3 || name.strip().length() > 50) {
+                throw new IllegalArgumentException("an action name must be 3 to 50 characters");
+            }
+            if (params == null) throw new IllegalArgumentException("the action has no settings");
+        }
+        public GhlCapability capability() { return GhlCapability.SAVE_CHAT_AGENT_ACTION; }
+    }
+
+    /** Removes an action from a chat agent. */
+    record DeleteChatAgentAction(String agentId, String actionId) implements GhlAction {
+        public DeleteChatAgentAction {
+            requireId(agentId, "agentId");
+            requireId(actionId, "actionId");
+        }
+        public GhlCapability capability() { return GhlCapability.DELETE_CHAT_AGENT_ACTION; }
+    }
+
+    /** Creates a knowledge base (GHL allows 15 per sub-account). */
+    record SaveKnowledgeBase(String name, String description) implements GhlAction {
+        public SaveKnowledgeBase {
+            requireText(name, MAX_KNOWLEDGE_BASE_NAME, "the knowledge base name");
+            if (description != null && description.length() > 500) description = description.substring(0, 500);
+        }
+        public GhlCapability capability() { return GhlCapability.SAVE_KNOWLEDGE_BASE; }
+    }
+
+    /** Creates ({@code faqId} null) or updates one FAQ in a knowledge base. */
+    record SaveKnowledgeFaq(String faqId, String knowledgeBaseId, String question, String answer) implements GhlAction {
+        public SaveKnowledgeFaq {
+            if (faqId != null) requireId(faqId, "faqId");
+            requireId(knowledgeBaseId, "knowledgeBaseId");
+            requireText(question, MAX_FAQ_QUESTION, "the question");
+            requireText(answer, MAX_FAQ_ANSWER, "the answer");
+        }
+        public GhlCapability capability() { return GhlCapability.SAVE_KNOWLEDGE_FAQ; }
+    }
+
+    /** Removes one FAQ. */
+    record DeleteKnowledgeFaq(String faqId) implements GhlAction {
+        public DeleteKnowledgeFaq { requireId(faqId, "faqId"); }
+        public GhlCapability capability() { return GhlCapability.DELETE_KNOWLEDGE_FAQ; }
+    }
+
     private static void requireText(String text, int max, String what) {
         if (text == null || text.isBlank()) throw new IllegalArgumentException(what + " is required");
         if (text.length() > max) throw new IllegalArgumentException(what + " is longer than " + max + " characters");
