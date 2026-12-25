@@ -57,7 +57,10 @@ public class GhlGateway {
             Map.entry("/locations/search", "v3"),
             Map.entry("/saas/", "v3"),
             Map.entry("/conversations/", "2021-04-15"),
-            Map.entry("/calendars/", "2021-04-15"));
+            Map.entry("/calendars/", "2021-04-15"),
+            Map.entry("/voice-ai/", "v3"),
+            Map.entry("/phone-system/", "v3"),
+            Map.entry("/forms/", "v3"));
 
     private final RestClient client;
     private final Sleeper sleeper;
@@ -112,6 +115,16 @@ public class GhlGateway {
 
     public JsonNode delete(String path, Object body, String token, String rateKey) {
         return execute(HttpMethod.DELETE, path, Map.of(), body, token, rateKey, false);
+    }
+
+    /** A partial update. Like POST and PUT it is never retried. */
+    public JsonNode patch(String path, Map<String, ?> query, Object body, String token, String rateKey) {
+        return execute(HttpMethod.PATCH, path, query, body, token, rateKey, false);
+    }
+
+    /** A DELETE whose parameters go in the query string. Never retried. */
+    public JsonNode deleteWithQuery(String path, Map<String, ?> query, String token, String rateKey) {
+        return execute(HttpMethod.DELETE, path, query, null, token, rateKey, false);
     }
 
     /**

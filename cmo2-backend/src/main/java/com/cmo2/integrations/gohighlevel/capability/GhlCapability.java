@@ -16,6 +16,12 @@ public enum GhlCapability {
     LIST_BLOG_AUTHORS(RiskTier.READ, "blogs/author.readonly"),
     LIST_BLOG_CATEGORIES(RiskTier.READ, "blogs/category.readonly"),
     CHECK_BLOG_SLUG(RiskTier.READ, "blogs/check-slug.readonly"),
+    LIST_VOICE_AGENTS(RiskTier.READ, "voice-ai-agents.readonly"),
+    LIST_VOICES(RiskTier.READ, "voice-ai-agents.readonly"),
+    LIST_FORMS(RiskTier.READ, "forms.readonly"),
+    LIST_PHONE_NUMBERS(RiskTier.READ, "phonenumbers.read"),
+    LIST_CALENDARS(RiskTier.READ, "calendars.readonly"),
+    LIST_WORKFLOWS(RiskTier.READ, "workflows.readonly"),
     ADD_CONTACT_TAGS(RiskTier.REVERSIBLE_WRITE, "contacts.write"),
     REMOVE_CONTACT_TAGS(RiskTier.REVERSIBLE_WRITE, "contacts.write"),
     UPDATE_CUSTOM_VALUE(RiskTier.REVERSIBLE_WRITE, "locations/customValues.write"),
@@ -31,6 +37,15 @@ public enum GhlCapability {
     PUBLISH_BLOG_POST(RiskTier.CLIENT_FACING, "blogs/post.write"),
     /** Changes a blog post, e.g. publishes a draft. */
     UPDATE_BLOG_POST(RiskTier.CLIENT_FACING, "blogs/post-update.write"),
+    /**
+     * Creates or updates a Voice AI agent. Client-facing: once the agent has a phone number it talks
+     * to the customer's callers, and an update changes what a live agent says.
+     */
+    SAVE_VOICE_AGENT(RiskTier.CLIENT_FACING, "voice-ai-agents.write"),
+    /** Creates or updates one of a Voice AI agent's call actions (booking, transfer, follow-up SMS). */
+    SAVE_VOICE_AGENT_ACTION(RiskTier.CLIENT_FACING, "voice-ai-agent-goals.write"),
+    /** Removes a call action CMO² created earlier, when the owner unticks it. */
+    DELETE_VOICE_AGENT_ACTION(RiskTier.CLIENT_FACING, "voice-ai-agent-goals.write"),
     DELETE_CONTACT(RiskTier.DESTRUCTIVE, "contacts.write");
 
     public final RiskTier tier;

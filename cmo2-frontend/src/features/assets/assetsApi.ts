@@ -1,7 +1,7 @@
 import { api } from '../../lib/api'
 import type {
-  AiUsage, ApprovalItem, Asset, AssetDeployment, AssetStatus, BlogOptions, BlogPublishInput, EmailAudience, EmailInfo,
-  EmailSend, EmailSends, GenerateResult, GhlTags, PublishOptions, SocialAccounts,
+  AiUsage, ApprovalItem, Asset, AssetDeployment, AssetStatus, BlogOptions, BlogPublishInput, EmailAudience, EmailInfo, VoiceAgentOptions, VoicePushInput,
+  EmailSend, EmailSends, GenerateResult, GhlTags, PublishOptions, SocialAccounts, WebsiteOptions, WebsiteSettingsInput,
 } from '../../lib/types'
 
 export async function generateAsset(companyId: number, type: string, brief: string): Promise<GenerateResult> {
@@ -185,4 +185,49 @@ export async function publishBlogPost(assetId: number, input: BlogPublishInput):
 
 export async function publishBlogPostNow(assetId: number): Promise<AssetDeployment> {
   return (await api.post<AssetDeployment>(`/api/assets/${assetId}/blog/publish-now`)).data
+}
+
+// ---------------------------------------------------------------- Voice AI agents
+
+// ---------------------------------------------------------------- websites
+
+export async function websiteOptions(assetId: number): Promise<WebsiteOptions> {
+  return (await api.get<WebsiteOptions>(`/api/assets/${assetId}/website/options`)).data
+}
+
+/** One page as HTML: a whole file, the block for GHL's custom-code element, or the preview of the whole site. */
+export async function websitePage(assetId: number, index: number, mode: 'full' | 'ghl' | 'preview'): Promise<string> {
+  const res = await api.get(`/api/assets/${assetId}/website/pages/${index}`, { params: { mode }, responseType: 'text' })
+  return String(res.data)
+}
+
+/** Saves the whole website as a ZIP. */
+export async function downloadWebsiteZip(assetId: number): Promise<void> {
+  const res = await api.get(`/api/assets/${assetId}/website.zip`, { responseType: 'blob' })
+  const disposition = String(res.headers['content-disposition'] ?? '')
+  const name = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? `website-${assetId}.zip`
+  const url = window.URL.createObjectURL(res.data as Blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.URL.revokeObjectURL(url)
+}
+
+export async function saveWebsiteSettings(assetId: number, input: WebsiteSettingsInput): Promise<WebsiteOptions> {
+  return (await api.put<WebsiteOptions>(`/api/assets/${assetId}/website/settings`, input)).data
+}
+
+export async function markWebsitePage(assetId: number, index: number, pasted: boolean, liveUrl: string | null): Promise<WebsiteOptions> {
+  return (await api.put<WebsiteOptions>(`/api/assets/${assetId}/website/pages/${index}`, { pasted, liveUrl })).data
+}
+
+export async function voiceAgentOptions(assetId: number): Promise<VoiceAgentOptions> {
+  return (await api.get<VoiceAgentOptions>(`/api/assets/${assetId}/voice-agent/options`)).data
+}
+
+export async function pushVoiceAgent(assetId: number, input: VoicePushInput): Promise<AssetDeployment> {
+  return (await api.post<AssetDeployment>(`/api/assets/${assetId}/voice-agent/push`, input)).data
 }

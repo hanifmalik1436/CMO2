@@ -45,6 +45,8 @@ public class StubAiProvider implements AiProvider {
             text = StubAvatarWriter.section(kind.substring("AVATAR:".length()), request.userPrompt());
         } else if (request.jsonSchema() != null) {
             text = sampleJson(request.jsonSchema(), "answer").toString();
+        } else if (kind.startsWith("WEBSITE:")) {
+            text = websitePage(kind.substring("WEBSITE:".length()));
         } else if (kind.startsWith("STRAT:")) {
             text = strategistDeliverable(kind.substring("STRAT:".length()));
         } else {
@@ -57,12 +59,147 @@ public class StubAiProvider implements AiProvider {
                 case "TRANSLATION" -> translate(request.userPrompt());
                 case "SMS_CAMPAIGN" -> smsCampaign();
                 case "SOCIAL_MEDIA" -> socialPack();
+                case "VOICE_AGENT" -> voiceAgent();
                 default -> genericAsset(kind);
             };
         }
         long inTokens = estimateTokens(request.fullSystemPrompt()) + estimateTokens(request.userPrompt());
         long outTokens = estimateTokens(text);
         return new AiResult(text, inTokens, outTokens, modelId + " (demo)");
+    }
+
+    /** Demo website pages, in the layout PromptRegistry.forWebsitePage asks for. */
+    static String websitePage(String key) {
+        return switch (key) {
+            case "HOME" -> """
+                    Title: Personal training that fits your life
+                    Description: Coaching, classes and nutrition support that help busy people get stronger and feel better, week after week.
+                    Headline: Get stronger without changing your whole life
+                    Subheadline: Friendly coaching for busy people who want results they can keep.
+
+                    ## Coaching built around you
+                    Every plan starts with a conversation about your goals, your schedule and what has stopped you before.
+
+                    ## Support between sessions
+                    Simple check-ins keep you on track, so progress doesn't stop when you leave the gym.
+
+                    ## A place that feels welcoming
+                    No judgement and no crowds: just people who want to help you do your best.
+
+                    ## What we offer
+                    - **Personal training:** one-to-one sessions with a coach
+                    - **Small-group classes:** strength and conditioning with a friendly group
+                    - **Nutrition coaching:** simple habits that make a real difference
+
+                    ## How it works
+                    1. Book a free first visit.
+                    2. Meet your coach and agree a plan.
+                    3. Train, check in and see your progress.
+
+                    Button: Book a free visit""";
+            case "SERVICES" -> """
+                    Title: Services | Training, classes and nutrition
+                    Description: One-to-one training, small-group classes and nutrition coaching, each built around your goals.
+                    Headline: Ways we can help
+                    Subheadline: Pick the support that suits you, or combine them.
+
+                    ## Personal training
+                    For anyone who wants a plan made for them and a coach by their side.
+                    - A first assessment and goal setting
+                    - Sessions planned around your schedule
+                    - Progress reviews every month
+
+                    ## Small-group classes
+                    For people who enjoy training with others.
+                    - Strength and conditioning sessions
+                    - Coaching on technique in every class
+
+                    ## Nutrition coaching
+                    For anyone who wants eating well to feel simple.
+                    - Practical habits, not strict diets
+                    - Regular check-ins
+
+                    Button: Ask about a service""";
+            case "ABOUT" -> """
+                    Title: About us | Coaching with a personal touch
+                    Description: Who we are, what we believe and why people choose to train with us.
+                    Headline: Coaching with a personal touch
+                    Subheadline: We help busy people build strength and habits that last.
+
+                    ## Our story
+                    We started because too many people felt gyms weren't made for them. We wanted a place where everyone gets real attention.
+
+                    ## Our mission
+                    To make getting fit feel achievable, friendly and worth it.
+
+                    ## Who we serve
+                    Busy adults who want to feel stronger and healthier, whatever their starting point.
+
+                    ## Why choose us
+                    - Plans built around your life
+                    - Coaches who listen
+                    - A welcoming, judgement-free space
+
+                    Button: Come and meet us""";
+            case "CONTACT" -> """
+                    Title: Contact us | Book your free first visit
+                    Description: Get in touch to ask a question or book a free first visit. We reply quickly.
+                    Headline: Let's talk about your goals
+                    Subheadline: Send us a message and we'll get back to you quickly.
+
+                    ## What happens next
+                    1. We read your message and reply, usually within one working day.
+                    2. We suggest a time for a free first visit.
+                    3. You meet your coach and decide if it's right for you.
+
+                    Tell us a little about your goals and when you're usually free, and we'll take it from there.""";
+            case "FAQ" -> """
+                    Title: FAQ | Your questions answered
+                    Description: Answers to the questions people ask most before they start training with us.
+                    Headline: Questions, answered
+                    Subheadline: Here's what people usually ask before they start.
+
+                    ### Do I need to be fit to start?
+                    Not at all. Every plan starts from where you are today.
+
+                    ### How often should I train?
+                    Most people start with two or three sessions a week. Your coach will suggest what suits you.
+
+                    ### Can I try it before I commit?
+                    Yes: your first visit is free, so you can meet a coach and see how it feels.
+
+                    ### Do you help with nutrition?
+                    Yes. Our nutrition coaching focuses on simple habits you can keep.
+
+                    ### What should I bring?
+                    Comfortable clothes, trainers and a bottle of water.
+
+                    ### How much does it cost?
+                    It depends on the support you choose. Get in touch and we'll explain the options.
+
+                    Button: Ask us a question""";
+            default -> """
+                    Title: Start with a free first visit
+                    Description: Meet a coach, talk about your goals and leave with a plan. Your first visit is free.
+                    Headline: Your first visit is on us
+                    Subheadline: Meet a coach, talk through your goals and leave with a clear plan.
+
+                    ## What you get
+                    A relaxed conversation about your goals, a look around, and a simple plan for your first weeks.
+
+                    ## Who it's for
+                    Anyone who wants to feel stronger and more energetic, whatever their starting point.
+
+                    ## Why people choose us
+                    - Coaching built around your schedule
+                    - A friendly, judgement-free space
+                    - Support between sessions
+
+                    ## What happens next
+                    Send your details and we'll suggest a time that suits you.
+
+                    Button: Claim your free visit""";
+        };
     }
 
     /** Demo transcript, so recordings work end to end without an OpenAI key. */
@@ -120,6 +257,38 @@ public class StubAiProvider implements AiProvider {
                 + "3. Here's the link to grab your spot: {{link}}\n"
                 + "4. Last chance for the {{offer}} bonus — ends tonight.\n"
                 + "5. Doors closing. Reply STOP to opt out, or {{link}} to join.\n";
+    }
+
+    /** Demo Voice AI agent in the layout the voice agent panel reads. */
+    private String voiceAgent() {
+        return """
+                Agent name: Front Desk Assistant
+                Welcome: Hi, thanks for calling! I'm the team's AI assistant. How can I help you today?
+
+                ## Role and goal
+                You answer calls for the business. Your main goal is to book the caller in for a free first visit.
+
+                ## Who usually calls
+                Busy people who want results but worry about time and about feeling out of place.
+
+                ## How to talk
+                Warm, upbeat and brief. Ask one question at a time and repeat details back to confirm them.
+
+                ## Questions to ask
+                Ask for their name, the best number to reach them, their email, what they'd like help with, and the best time for a visit.
+
+                ## Answers
+                If they ask what we offer, explain that we help people reach their goals with friendly coaching. For anything you don't know, offer to take a message.
+
+                ## Objections
+                If they say they're too busy, mention that a first visit is short and can fit around their day.
+
+                ## When to book or transfer
+                Offer a booking once you know what they want. If they ask for a person, transfer the call.
+
+                SMS: Thanks for calling! We look forward to seeing you. Reply to this text if anything changes.
+                Transfer when: The caller asks for a person or has a question about billing.
+                """;
     }
 
     private String socialPack() {

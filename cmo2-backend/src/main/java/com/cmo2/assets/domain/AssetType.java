@@ -11,6 +11,10 @@ public enum AssetType {
     LANDING_PAGE("Landing Page"),
     SMS_CAMPAIGN("SMS Campaign"),
     CHATBOT_SCRIPT("Chatbot Script"),
+    /** A phone agent for GHL's Voice AI: name, greeting, call script, follow-up SMS. */
+    VOICE_AGENT("Voice AI Agent"),
+    /** A whole website: Home, Services, About, Contact, FAQ, Get started, Thank you and Privacy Policy pages. */
+    WEBSITE("Website"),
     // Content Studio formats that aren't a single post:
     VIDEO_SCRIPT("Video Script"),
     CAROUSEL("Carousel"),

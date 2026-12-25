@@ -139,6 +139,34 @@ class GhlGatewayTest {
     }
 
     @Test
+    void voiceAiCallsUseV3AndAPatchIsNeverRetried() {
+        assertThat(GhlGateway.versionFor("/voice-ai/agents")).isEqualTo("v3");
+        assertThat(GhlGateway.versionFor("/phone-system/numbers/location/loc1")).isEqualTo("v3");
+        server.expect(requestTo(startsWith(BASE + "/voice-ai/agents/a1")))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(queryParam("locationId", "loc1"))
+                .andExpect(header("Version", "v3"))
+                .andExpect(content().json("{\"agentName\":\"Front desk\"}"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> gateway.patch("/voice-ai/agents/a1", Map.of("locationId", "loc1"),
+                Map.of("agentName", "Front desk"), "tok", "loc1")).isInstanceOf(GhlApiException.class);
+        assertThat(sleeps).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void aDeleteCanCarryItsParametersInTheQuery() {
+        server.expect(requestTo(startsWith(BASE + "/voice-ai/actions/x1")))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(queryParam("agentId", "a1"))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        gateway.deleteWithQuery("/voice-ai/actions/x1", Map.of("locationId", "loc1", "agentId", "a1"), "tok", "loc1");
+        server.verify();
+    }
+
+    @Test
     void doesNotRetryAClientError() {
         server.expect(requestTo(startsWith(BASE + "/locations/loc1"))).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
 
