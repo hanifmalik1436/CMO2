@@ -157,6 +157,37 @@ class ApprovalFlowTest {
     }
 
     @Test
+    void theQueueListsTheNewestFirstWithEachSpanishCopyAfterItsDraft() throws Exception {
+        String token = register();
+        long company = createCompany(token);
+        long[] first = draft(token, company);
+        long[] second = draft(token, company);
+        long[] third = draft(token, company);
+
+        JsonNode pending = json.readTree(mvc.perform(get("/api/approvals?companyId=" + company)
+                .header("Authorization", "Bearer " + token)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(ids(pending)).containsExactly(third[0], third[1], second[0], second[1], first[0], first[1]);
+
+        // Approved: by when they were approved, so the oldest draft approved last comes first.
+        for (long id : new long[] {third[0], second[0], first[0]}) {
+            mvc.perform(post("/api/assets/" + id + "/approve").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk());
+            Thread.sleep(5);
+        }
+        JsonNode approved = json.readTree(mvc.perform(get("/api/approvals?status=APPROVED&companyId=" + company)
+                .header("Authorization", "Bearer " + token)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        List<Long> english = new java.util.ArrayList<>();
+        approved.forEach(i -> { if ("EN".equals(i.get("asset").get("language").asText())) english.add(i.get("asset").get("id").asLong()); });
+        assertThat(english).containsExactly(first[0], second[0], third[0]);
+    }
+
+    private static List<Long> ids(JsonNode items) {
+        List<Long> out = new java.util.ArrayList<>();
+        items.forEach(i -> out.add(i.get("asset").get("id").asLong()));
+        return out;
+    }
+
+    @Test
     void anApprovedPostIsScheduledInTheCustomersSocialPlanner() throws Exception {
         String token = register();
         long company = createCompany(token);

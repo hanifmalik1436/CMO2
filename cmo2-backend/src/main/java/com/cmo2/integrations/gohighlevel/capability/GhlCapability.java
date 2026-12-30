@@ -25,6 +25,8 @@ public enum GhlCapability {
     ADD_CONTACT_TAGS(RiskTier.REVERSIBLE_WRITE, "contacts.write"),
     REMOVE_CONTACT_TAGS(RiskTier.REVERSIBLE_WRITE, "contacts.write"),
     UPDATE_CUSTOM_VALUE(RiskTier.REVERSIBLE_WRITE, "locations/customValues.write"),
+    /** A new custom value (e.g. an SMS text slot); nobody receives it until a workflow uses it. */
+    CREATE_CUSTOM_VALUE(RiskTier.REVERSIBLE_WRITE, "locations/customValues.write"),
     /** A file in the sub-account's media library; nobody receives it until something links to it. */
     UPLOAD_MEDIA(RiskTier.REVERSIBLE_WRITE, "medias.write"),
     /** A template in the sub-account's email builder; nobody receives it until someone sends it. */

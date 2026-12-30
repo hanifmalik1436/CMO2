@@ -25,15 +25,30 @@ public class PromptRegistry {
      */
     public AiRequest forGeneration(String typeName, String displayName, String companyName, String identityBlock,
                                    String brief) {
+        return forGeneration(typeName, displayName, companyName, identityBlock, brief, false);
+    }
+
+    /**
+     * As above; {@code captureLink} says the customer has a lead capture link, so an SMS campaign
+     * may ask people to tap it. The link itself never reaches the model: CMO² puts it in on push.
+     */
+    public AiRequest forGeneration(String typeName, String displayName, String companyName, String identityBlock,
+                                   String brief, boolean captureLink) {
         String system = "You are an expert direct-response marketing copywriter for "
                 + safe(companyName, "the company")
                 + ". Write in their brand voice, lead with benefits, and end with a single clear CTA."
                 + " Never use a topic the customer has ruled out, and don't invent offers, prices or results.";
         String user = "Create a " + safe(displayName, typeName) + " for " + safe(companyName, "the company") + ".\n"
                 + "Brief: " + safe(brief, "Use best judgement for a high-intent audience.") + "\n"
-                + TYPE_GUIDANCE.getOrDefault(typeName, "Return clean, ready-to-use copy.");
+                + TYPE_GUIDANCE.getOrDefault(typeName, "Return clean, ready-to-use copy.")
+                + (captureLink && "SMS_CAMPAIGN".equals(typeName) ? SMS_CAPTURE_LINK : "");
         return new AiRequest(system, user, AiModelTier.GENERATION, typeName, 4096).withContext(identityBlock);
     }
+
+    /** Added to an SMS campaign's prompt when the customer has a lead capture link. */
+    static final String SMS_CAPTURE_LINK = "\nThe business has a sign-up link. Put the placeholder {{capture_link}} exactly once, in SMS 1 or "
+            + "SMS 2, with a short reason to tap it and leave their email (e.g. 'Get your free guide: {{capture_link}}'). "
+            + "Write the placeholder as it is; it is replaced with the real link. It's the only link allowed.";
 
     /** Layouts that later steps read: the email panel parses an email's labels, the PDF an eBook's headings. */
     private static final Map<String, String> TYPE_GUIDANCE = Map.of(
@@ -111,6 +126,20 @@ public class PromptRegistry {
                     + "Keep the labels in English. Never invent prices, offers, results, opening hours or staff names you weren't "
                     + "given; when a fact is missing, the agent offers to have someone from the team follow up. The business's "
                     + "contact details and safety rules are added by CMO².",
+            "SMS_CAMPAIGN", "Write a text-message (SMS) drip of 3 to 5 texts, in exactly this layout:\n"
+                    + "Campaign: <short name for the campaign, at most 40 characters>\n\n"
+                    + "## SMS 1\n"
+                    + "Send: day 0\n"
+                    + "Text: <the message, on one line>\n\n"
+                    + "## SMS 2\n"
+                    + "Send: day <days after the contact joins, e.g. 2>\n"
+                    + "Text: <the message>\n\n"
+                    + "Rules: aim for at most 160 characters per text and never go over 320. Use plain characters only: "
+                    + "no emojis or curly quotes (one such character cuts a text to 70 characters). Days only go up. "
+                    + "For personalisation use only {{first_name}}; no other placeholders. SMS 1 says which business is "
+                    + "writing and ends with 'Reply STOP to opt out'. Each text has one clear next step, usually a reply. "
+                    + "No links unless the brief gives one, and no offers, prices or deadlines you weren't given. "
+                    + "Keep the 'Campaign:', 'Send:' and 'Text:' labels in English.",
             "EBOOK", "Write a short eBook (lead magnet) of 800 to 1,500 words in Markdown, to be turned into a PDF: start "
                     + "with '# ' and a title that names the result, then one line on who it's for, then 4 to 7 '## ' sections "
                     + "with short paragraphs and bullet or numbered lists, and end with a '## Next step' section that invites "

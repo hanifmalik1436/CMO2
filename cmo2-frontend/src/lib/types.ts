@@ -341,6 +341,110 @@ export interface ChatPushInput {
   confirmRetry: boolean
 }
 
+/** One approved text of an SMS campaign: as written, as GHL gets it, and how it's billed. */
+export interface SmsText {
+  index: number
+  day: number | null
+  text: string
+  ghlText: string
+  /** Characters, counting {{first_name}} as a 9-letter name. */
+  length: number
+  segments: number
+  /** GSM-7 (160 per part) rather than Unicode (70 per part). */
+  plain: boolean
+}
+
+/** The campaign CMO² last pushed into these GHL slots. */
+export interface SmsSlotHolder {
+  assetId: number
+  campaign: string
+  pushedAt: string
+  dripDays: number
+  texts: number
+  thisDraft: boolean
+  /** Contacts who joined since then may still be mid-drip. */
+  active: boolean
+}
+
+export interface SmsManyChat {
+  connected: boolean
+  pageName: string | null
+  keyLast4: string | null
+  lastPushAssetId: number | null
+  lastPushAt: string | null
+  fields: string[]
+  recipe: string[]
+}
+
+export interface SmsOptions {
+  live: boolean
+  campaign: string
+  language: 'en' | 'es'
+  dripDays: number
+  texts: SmsText[]
+  problem: string | null
+  warnings: string[]
+  smsNumbers: string[]
+  problems: string[]
+  slotPrefix: string
+  startTag: string
+  holder: SmsSlotHolder | null
+  recipe: string[]
+  manyChat: SmsManyChat
+  lastPush: AssetDeployment | null
+  /** The customer's lead capture link with this campaign's tracking values; null when none is set. */
+  captureLink: string | null
+  captureMode: CaptureMode
+  /** Whether a text asks people to tap the link. */
+  usesLink: boolean
+}
+
+export type CaptureMode = 'NONE' | 'GHL_FORM' | 'MANYCHAT'
+
+/** A customer's lead capture link: a hosted GHL form, a ManyChat link, or none. */
+export interface LeadCapture {
+  mode: CaptureMode
+  formId: string | null
+  formName: string | null
+  formUrl: string | null
+  manyChatUrl: string | null
+  exampleLink: string | null
+  live: boolean
+  forms: { id: string; name: string }[]
+  formsProblem: string | null
+  manyChatConnected: boolean
+  ghlRecipe: string[]
+  manyChatRecipe: string[]
+}
+
+export interface LeadCaptureInput {
+  mode: CaptureMode
+  formId: string | null
+  formUrl: string | null
+  manyChatUrl: string | null
+}
+
+export interface SmsPushResult {
+  deployment: AssetDeployment
+  notes: string[]
+}
+
+export interface SmsManyChatPushResult {
+  pageName: string | null
+  fields: string[]
+  recipe: string[]
+  notes: string[]
+}
+
+/** A customer's ManyChat account; the key is only ever shown as its last 4 characters. */
+export interface ManyChatStatus {
+  connected: boolean
+  pageName: string | null
+  keyLast4: string | null
+  lastPushAssetId: number | null
+  lastPushAt: string | null
+}
+
 /** One page of a website: its GHL path, its file in the ZIP, and whether it's been pasted into GHL. */
 export interface WebsitePageInfo {
   index: number

@@ -101,6 +101,50 @@ public final class AssetDtos {
     /** An agent, phone number, calendar or workflow in the customer's GHL. */
     public record VoiceOption(String id, String name) {}
 
+    /** One approved text: as written, as GHL gets it, and how it will be billed. */
+    public record SmsText(int index, Integer day, String text, String ghlText, int length, int segments, boolean plain) {}
+
+    /** The campaign CMO² last pushed into this language's GHL slots. */
+    public record SmsSlotHolder(Long assetId, String campaign, Instant pushedAt, int dripDays, int texts,
+                                boolean thisDraft, boolean active) {}
+
+    /** The customer's ManyChat account as the SMS panel sees it. */
+    public record SmsManyChat(boolean connected, String pageName, String keyLast4, Long lastPushAssetId,
+                              Instant lastPushAt, List<String> fields, List<String> recipe) {}
+
+    public record SmsOptionsResponse(
+            boolean live,
+            String campaign,
+            String language,
+            int dripDays,
+            List<SmsText> texts,
+            /** Why this draft can't be pushed; null when it can. */
+            String problem,
+            List<String> warnings,
+            /** Numbers that can send texts; empty when the sub-account has none (or they couldn't be read). */
+            List<String> smsNumbers,
+            /** GHL reads that failed, e.g. a missing scope. */
+            List<String> problems,
+            String slotPrefix,
+            String startTag,
+            SmsSlotHolder holder,
+            /** How to build the GHL workflow from the slots, step by step. */
+            List<String> recipe,
+            SmsManyChat manyChat,
+            DeploymentResponse lastPush,
+            /** The customer's lead capture link with this campaign's tracking values; null when none is set. */
+            String captureLink,
+            /** NONE, GHL_FORM or MANYCHAT. */
+            String captureMode,
+            /** Whether a text asks people to tap the link. */
+            boolean usesLink) {}
+
+    public record SmsPushRequest(boolean confirmOverwrite) {}
+
+    public record SmsPushResponse(DeploymentResponse deployment, List<String> notes) {}
+
+    public record SmsManyChatPushResponse(String pageName, List<String> fields, List<String> recipe, List<String> notes) {}
+
     /** One page of a website: where it goes in GHL, its file in the ZIP, and whether the owner pasted it. */
     public record WebsitePageInfo(int index, String title, String path, String fileName, boolean pasted, String liveUrl) {}
 

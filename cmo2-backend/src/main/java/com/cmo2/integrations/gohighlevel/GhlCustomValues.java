@@ -3,6 +3,7 @@ package com.cmo2.integrations.gohighlevel;
 import com.cmo2.integrations.core.Platform;
 import com.cmo2.integrations.domain.PlatformConnection;
 import com.cmo2.integrations.gohighlevel.capability.Actor;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.CreateCustomValue;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListCustomValues;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.UpdateCustomValue;
 import com.cmo2.integrations.gohighlevel.capability.GhlActionExecutor;
@@ -61,11 +62,64 @@ public class GhlCustomValues {
         return out;
     }
 
-    /** Replaces one custom value's text; {@code approvalRef} names what approved it (e.g. "experiment:12"). */
+    /**
+     * A custom value in full, with the {@code fieldKey} GHL merges it by (e.g.
+     * {@code {{ custom_values.cmo2_sms_1 }}}); null when GHL didn't send one.
+     */
+    public record Slot(String id, String name, String fieldKey, String value) {}
+
+    /** Every custom value of the customer's live sub-account, with full values (the caller checks it is live). */
+    public List<Slot> slots(Long companyId, Actor actor) {
+        JsonNode body = executor.execute(companyId, new ListCustomValues(), actor, null);
+        JsonNode values = body == null ? null : body.path("customValues");
+        List<Slot> out = new ArrayList<>();
+        if (values == null || !values.isArray()) return out;
+        for (JsonNode v : values) {
+            String id = v.path("id").asText("");
+            if (id.isBlank()) continue;
+            String key = v.path("fieldKey").asText("");
+            out.add(new Slot(id, v.path("name").asText(""), key.isBlank() ? null : key, v.path("value").asText("")));
+        }
+        return out;
+    }
+
+    /** Creates a custom value and returns it as GHL saved it (its id and fieldKey when GHL sends them). */
+    public Slot create(Long companyId, String name, String value, Actor actor, String approvalRef) {
+        CreateCustomValue action;
+        try {
+            action = new CreateCustomValue(name, value);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest(e.getMessage());
+        }
+        JsonNode body = executor.execute(companyId, action, actor, approvalRef);
+        JsonNode v = body == null ? null : body.path("customValue");
+        if (v == null || v.isMissingNode() || !v.isObject()) v = body;
+        String id = v == null ? "" : v.path("id").asText("");
+        String key = v == null ? "" : v.path("fieldKey").asText("");
+        return new Slot(id.isBlank() ? null : id, action.name(), key.isBlank() ? null : key, value);
+    }
+
+    /**
+     * Replaces one custom value's text; {@code approvalRef} names what approved it (e.g. "experiment:12").
+     * GHL's PUT needs the value's name as well (it answers 422 "name should not be empty" without it), so
+     * this looks the current name up first.
+     */
     public void update(Long companyId, String customValueId, String value, Actor actor, String approvalRef) {
+        String name = slots(companyId, actor).stream()
+                .filter(s -> s.id().equals(customValueId))
+                .map(Slot::name)
+                .filter(n -> n != null && !n.isBlank())
+                .findFirst()
+                .orElseThrow(() -> ApiException.badRequest("GHL has no custom value " + customValueId + " any more"));
+        update(companyId, customValueId, name, value, actor, approvalRef);
+    }
+
+    /** Replaces one custom value's text, keeping {@code name} (GHL requires it on every update). */
+    public void update(Long companyId, String customValueId, String name, String value, Actor actor, String approvalRef) {
+        if (name == null || name.isBlank()) throw ApiException.badRequest("A custom value update needs its name");
         UpdateCustomValue action;
         try {
-            action = new UpdateCustomValue(customValueId, null, value);
+            action = new UpdateCustomValue(customValueId, name, value);
         } catch (IllegalArgumentException e) {
             throw ApiException.badRequest(e.getMessage());
         }

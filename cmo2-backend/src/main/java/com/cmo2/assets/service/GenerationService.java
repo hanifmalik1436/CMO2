@@ -16,6 +16,7 @@ import com.cmo2.assets.repository.AssetRepository;
 import com.cmo2.assets.website.WebsiteContent;
 import com.cmo2.customers.service.CustomerIdentityService;
 import com.cmo2.customers.service.CustomerProfileService;
+import com.cmo2.customers.service.LeadCaptureService;
 import com.cmo2.shared.audit.AuditService;
 import com.cmo2.shared.exceptions.ApiException;
 import com.cmo2.shared.security.TenantContext;
@@ -55,12 +56,14 @@ public class GenerationService {
     private final CustomerIdentityService identity;
     private final CustomerProfileService profiles;
     private final ObjectMapper objectMapper;
+    private final LeadCaptureService capture;
     private static final Logger log = LoggerFactory.getLogger(GenerationService.class);
 
     public GenerationService(AiService aiService, PromptRegistry prompts, Translator translator,
                              AssetRepository assetRepository, CompanyRepository companyRepository,
                              AuditService audit, ApplicationEventPublisher events,
-                             CustomerIdentityService identity, CustomerProfileService profiles, ObjectMapper objectMapper) {
+                             CustomerIdentityService identity, CustomerProfileService profiles, ObjectMapper objectMapper,
+                             LeadCaptureService capture) {
         this.aiService = aiService;
         this.prompts = prompts;
         this.translator = translator;
@@ -71,6 +74,7 @@ public class GenerationService {
         this.identity = identity;
         this.profiles = profiles;
         this.objectMapper = objectMapper;
+        this.capture = capture;
     }
 
     @Transactional
@@ -138,7 +142,8 @@ public class GenerationService {
 
         AiResult enResult = aiService.generate(
                 prompts.forGeneration(type.name(), type.displayName, company.getName(),
-                        identity.identityBlock(company.getTenantId(), companyId), brief));
+                        identity.identityBlock(company.getTenantId(), companyId), brief,
+                        type == AssetType.SMS_CAMPAIGN && capture.hasLink(company.getTenantId(), companyId)));
 
         String title = type.displayName + " — " + company.getName();
         Asset english = new Asset();

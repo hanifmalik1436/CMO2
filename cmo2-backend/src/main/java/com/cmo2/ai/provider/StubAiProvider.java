@@ -57,7 +57,7 @@ public class StubAiProvider implements AiProvider {
                 case "LANDING_PAGE" -> landingPage();
                 case "BLOG_POST" -> blogPost();
                 case "TRANSLATION" -> translate(request.userPrompt());
-                case "SMS_CAMPAIGN" -> smsCampaign();
+                case "SMS_CAMPAIGN" -> request.userPrompt().contains("{{capture_link}}") ? smsCampaignWithLink() : smsCampaign();
                 case "SOCIAL_MEDIA" -> socialPack();
                 case "VOICE_AGENT" -> voiceAgent();
                 case "CHATBOT_SCRIPT" -> chatAgent();
@@ -251,13 +251,42 @@ public class StubAiProvider implements AiProvider {
         return sb.toString();
     }
 
-    private String smsCampaign() {
-        return "# SMS Drip (5 messages)\n"
-                + "1. Hi {{first_name}}! Quick question — still interested in {{offer}}? Reply YES.\n"
-                + "2. Spots are filling up for {{offer}}. Want me to hold one? 📅\n"
-                + "3. Here's the link to grab your spot: {{link}}\n"
-                + "4. Last chance for the {{offer}} bonus — ends tonight.\n"
-                + "5. Doors closing. Reply STOP to opt out, or {{link}} to join.\n";
+    /** Demo SMS drip asking people to leave their email at the customer's lead capture link. */
+    public static String smsCampaignWithLink() {
+        return """
+                Campaign: Free guide offer
+
+                ## SMS 1
+                Send: day 0
+                Text: Hi {{first_name}}, it's the team at the studio. Get your free starter guide here: {{capture_link}} Reply STOP to opt out.
+
+                ## SMS 2
+                Send: day 3
+                Text: Hi {{first_name}}, did the guide help? Reply YES and we'll book your free intro session.
+                """;
+    }
+
+    /** Demo SMS drip, in the layout PromptRegistry asks for and the SMS panel reads. */
+    public static String smsCampaign() {
+        return """
+                Campaign: New client welcome
+
+                ## SMS 1
+                Send: day 0
+                Text: Hi {{first_name}}, it's the team at the studio. Thanks for reaching out! Want to book your free intro session? Reply YES. Reply STOP to opt out.
+
+                ## SMS 2
+                Send: day 2
+                Text: Hi {{first_name}}, still thinking about your intro session? It takes 30 minutes and there's no commitment. Reply YES and we'll find a time.
+
+                ## SMS 3
+                Send: day 5
+                Text: Quick one {{first_name}}: most people tell us the hardest part is starting. Reply with a day that suits you and we'll do the rest.
+
+                ## SMS 4
+                Send: day 9
+                Text: Last message from us for now, {{first_name}}. When you're ready, just reply to this text and we'll get you booked in.
+                """;
     }
 
     /** Demo Voice AI agent in the layout the voice agent panel reads. */

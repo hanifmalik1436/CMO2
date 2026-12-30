@@ -25,6 +25,7 @@ import com.cmo2.integrations.gohighlevel.capability.GhlAction.ListUsers;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.ReadLocation;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.RemoveContactTags;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.UpdateCustomValue;
+import com.cmo2.integrations.gohighlevel.capability.GhlAction.CreateCustomValue;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.Booking;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.DeleteVoiceAgentAction;
 import com.cmo2.integrations.gohighlevel.capability.GhlAction.FollowUpSms;
@@ -133,7 +134,8 @@ public class GhlActionExecutor {
             GhlCapability.DELETE_VOICE_AGENT_ACTION, GhlCapability.LIST_VOICES, GhlCapability.LIST_FORMS,
             GhlCapability.LIST_CHAT_AGENTS, GhlCapability.LIST_KNOWLEDGE_BASES, GhlCapability.LIST_KNOWLEDGE_FAQS,
             GhlCapability.SAVE_CHAT_AGENT, GhlCapability.SAVE_CHAT_AGENT_ACTION, GhlCapability.DELETE_CHAT_AGENT_ACTION,
-            GhlCapability.SAVE_KNOWLEDGE_BASE, GhlCapability.SAVE_KNOWLEDGE_FAQ, GhlCapability.DELETE_KNOWLEDGE_FAQ);
+            GhlCapability.SAVE_KNOWLEDGE_BASE, GhlCapability.SAVE_KNOWLEDGE_FAQ, GhlCapability.DELETE_KNOWLEDGE_FAQ,
+            GhlCapability.CREATE_CUSTOM_VALUE);
 
     private JsonNode dispatch(GhlAction action, String location, String token) {
         if (action instanceof ReadLocation) {
@@ -178,6 +180,12 @@ public class GhlActionExecutor {
             if (u.name() != null && !u.name().isBlank()) body.put("name", u.name());
             body.put("value", u.value());
             return gateway.put("/locations/" + location + "/customValues/" + u.customValueId(), body, token, location);
+        }
+        if (action instanceof CreateCustomValue c) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("name", c.name());
+            body.put("value", c.value());
+            return gateway.post("/locations/" + location + "/customValues", body, token, location);
         }
         if (action instanceof ListTags) {
             return gateway.get("/locations/" + location + "/tags", Map.of(), token, location);

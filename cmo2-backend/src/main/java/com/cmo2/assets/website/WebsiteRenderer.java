@@ -1,5 +1,7 @@
 package com.cmo2.assets.website;
 
+import com.cmo2.integrations.gohighlevel.GhlFormLinks;
+
 import com.cmo2.assets.email.EmailFrame;
 import com.cmo2.assets.email.MarkdownHtml;
 import com.cmo2.assets.email.MarkdownHtml.Style;
@@ -15,7 +17,6 @@ import org.springframework.web.util.HtmlUtils;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -32,8 +33,8 @@ public class WebsiteRenderer {
 
     public static final String DEFAULT_ACCENT = "#4f46e5";
     public static final Pattern HEX = Pattern.compile("^#[0-9a-fA-F]{6}$");
-    public static final Pattern FORM_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
-    public static final Pattern HTTPS_URL = Pattern.compile("^https://[A-Za-z0-9.-]+(:\\d+)?(/[^\\s\"<>]*)?$");
+    public static final Pattern FORM_ID = GhlFormLinks.FORM_ID;
+    public static final Pattern HTTPS_URL = GhlFormLinks.HTTPS_URL;
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** How the pages are used. */
@@ -58,16 +59,13 @@ public class WebsiteRenderer {
     private final String formBase;
 
     public WebsiteRenderer(@Value("${cmo2.ghl.form-embed-base:${CMO2_GHL_FORM_EMBED_BASE:https://api.leadconnectorhq.com/widget/form/}}") String formBase) {
-        this.formBase = formBase == null || formBase.isBlank() ? "https://api.leadconnectorhq.com/widget/form/" : formBase.strip();
+        this.formBase = GhlFormLinks.base(formBase);
     }
 
     /** Where the Contact page's form is loaded from, or null when there's no form. */
     public String formSrc(Look look) {
         if (look.formUrl() != null && HTTPS_URL.matcher(look.formUrl()).matches()) return look.formUrl();
-        if (look.formId() != null && FORM_ID.matcher(look.formId()).matches() && HTTPS_URL.matcher(formBase).matches()) {
-            return formBase + URLEncoder.encode(look.formId(), StandardCharsets.UTF_8);
-        }
-        return null;
+        return GhlFormLinks.hosted(formBase, look.formId());
     }
 
     private static final String CSS = """

@@ -1,6 +1,6 @@
 import { api } from '../../lib/api'
 import type {
-  AiUsage, ApprovalItem, Asset, AssetDeployment, AssetStatus, BlogOptions, BlogPublishInput, EmailAudience, EmailInfo, VoiceAgentOptions, VoicePushInput, ChatAgentOptions, ChatPushInput,
+  AiUsage, ApprovalItem, Asset, AssetDeployment, AssetStatus, BlogOptions, BlogPublishInput, EmailAudience, EmailInfo, VoiceAgentOptions, VoicePushInput, ChatAgentOptions, ChatPushInput, SmsOptions, SmsPushResult, SmsManyChatPushResult,
   EmailSend, EmailSends, GenerateResult, GhlTags, PublishOptions, SocialAccounts, WebsiteOptions, WebsiteSettingsInput,
 } from '../../lib/types'
 
@@ -240,4 +240,16 @@ export async function chatAgentOptions(assetId: number): Promise<ChatAgentOption
 
 export async function pushChatAgent(assetId: number, input: ChatPushInput): Promise<AssetDeployment> {
   return (await api.post<AssetDeployment>(`/api/assets/${assetId}/chat-agent/push`, input)).data
+}
+
+export async function smsOptions(assetId: number): Promise<SmsOptions> {
+  return (await api.get<SmsOptions>(`/api/assets/${assetId}/sms/options`)).data
+}
+
+export async function pushSmsToGhl(assetId: number, confirmOverwrite: boolean): Promise<SmsPushResult> {
+  return (await api.post<SmsPushResult>(`/api/assets/${assetId}/sms/push`, { confirmOverwrite })).data
+}
+
+export async function pushSmsToManyChat(assetId: number): Promise<SmsManyChatPushResult> {
+  return (await api.post<SmsManyChatPushResult>(`/api/assets/${assetId}/sms/manychat`)).data
 }

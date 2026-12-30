@@ -37,7 +37,7 @@ public class ApprovalController {
     }
 
     @GetMapping("/approvals")
-    @Operation(summary = "Drafts by state (default: waiting for approval), across customers or for one")
+    @Operation(summary = "Drafts by state (default: waiting for approval), across customers or for one, newest first")
     public List<ApprovalItem> queue(@RequestParam(required = false) Long companyId,
                                     @RequestParam(required = false) String status) {
         return approvals.queue(companyId, status);

@@ -71,6 +71,20 @@ public sealed interface GhlAction {
         public GhlCapability capability() { return GhlCapability.UPDATE_CUSTOM_VALUE; }
     }
 
+    /** GHL custom value names are short labels; CMO² only creates its own fixed slot names. */
+    int MAX_CUSTOM_VALUE_NAME = 100;
+
+    record CreateCustomValue(String name, String value) implements GhlAction {
+        public CreateCustomValue {
+            if (name == null || name.isBlank()) throw new IllegalArgumentException("name is required");
+            name = name.strip();
+            if (name.length() > MAX_CUSTOM_VALUE_NAME) throw new IllegalArgumentException("name is too long");
+            if (value == null) throw new IllegalArgumentException("value is required");
+            if (value.length() > 50_000) throw new IllegalArgumentException("value is too long");
+        }
+        public GhlCapability capability() { return GhlCapability.CREATE_CUSTOM_VALUE; }
+    }
+
     /**
      * A post scheduled in the customer's Social Planner. {@code userId} is the sub-account user it
      * is posted as (GHL requires one for posts to connected channels).

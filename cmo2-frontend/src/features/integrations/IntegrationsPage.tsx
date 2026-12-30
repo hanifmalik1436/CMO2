@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
 import { TrafficLight } from '../../components/ui/TrafficLight'
@@ -14,6 +15,8 @@ import {
   syncConnection,
   testConnection,
 } from './integrationsApi'
+import { LeadCaptureCard } from './LeadCaptureCard'
+import { ManyChatConnectForm, ManyChatConnectionCard, useManyChat } from './ManyChatCard'
 import type { Company, PlatformConnection, PlatformInfo, SyncJob } from '../../lib/types'
 
 export default function IntegrationsPage() {
@@ -21,10 +24,15 @@ export default function IntegrationsPage() {
   const { data: companies } = useQuery<Company[]>({ queryKey: ['companies'], queryFn: listCompanies })
   const activeCompanies = useMemo(() => (companies ?? []).filter((c) => c.status === 'ACTIVE'), [companies])
 
-  const [companyId, setCompanyId] = useState<number | null>(null)
-  useEffect(() => {
-    if (companyId === null && activeCompanies.length > 0) setCompanyId(activeCompanies[0].id)
-  }, [activeCompanies, companyId])
+  // The customer is kept in the link (?companyId=…) so a reload keeps it and other pages can link here.
+  const [params, setParams] = useSearchParams()
+  const wanted = Number(params.get('companyId'))
+  const companyId = activeCompanies.find((c) => c.id === wanted)?.id ?? activeCompanies[0]?.id ?? null
+  const setCompanyId = (id: number) => {
+    const next = new URLSearchParams(params)
+    next.set('companyId', String(id))
+    setParams(next, { replace: true })
+  }
 
   const { data: connections, isLoading } = useQuery<PlatformConnection[]>({
     queryKey: ['connections', companyId],
@@ -32,10 +40,41 @@ export default function IntegrationsPage() {
     enabled: companyId !== null,
   })
 
-  const [showForm, setShowForm] = useState(false)
+  const manyChat = useManyChat(companyId)
+
+  // ?connect=MANYCHAT (e.g. from an SMS panel) opens "+ Connect" with that connector chosen.
+  const connectParam = params.get('connect')
+  const [showForm, setShowFormState] = useState(connectParam !== null)
+  const setShowForm = (open: boolean) => {
+    setShowFormState(open)
+    if (!open && params.has('connect')) {
+      const next = new URLSearchParams(params)
+      next.delete('connect')
+      setParams(next, { replace: true })
+    }
+  }
+  const top = useRef<HTMLDivElement>(null)
+  // The lead capture card's "Connect ManyChat": open + Connect with ManyChat chosen, at the top of the page.
+  const connectManyChat = () => {
+    const next = new URLSearchParams(params)
+    next.set('connect', MANYCHAT)
+    setParams(next, { replace: true })
+    setShowFormState(true)
+    top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  // /integrations?companyId=…#lead-capture (from an SMS panel) scrolls to the lead capture section once it's there.
+  const { hash } = useLocation()
+  const leadCapture = useRef<HTMLElement>(null)
+  const ready = companyId !== null
+  useEffect(() => {
+    if (hash === '#lead-capture' && ready) leadCapture.current?.scrollIntoView({ block: 'start' })
+  }, [hash, ready])
+
+  const nothingConnected = !isLoading && (connections?.length ?? 0) === 0 && !manyChat.data?.connected
 
   return (
-    <div>
+    <div ref={top}>
       <PageHeader
         title="Integrations Hub"
         subtitle="Connect any platform in the catalog, monitor health, and sync KPIs into the dashboard. Demo mode is on by default, so every platform works without a live account."
@@ -48,7 +87,7 @@ export default function IntegrationsPage() {
               ))}
             </select>
             <RequireRole allow={['OWNER', 'ADMIN']}>
-              <button className="btn-primary" disabled={companyId === null} onClick={() => setShowForm((v) => !v)}>
+              <button className="btn-primary" disabled={companyId === null} onClick={() => setShowForm(!showForm)}>
                 {showForm ? 'Close' : '+ Connect'}
               </button>
             </RequireRole>
@@ -61,18 +100,21 @@ export default function IntegrationsPage() {
       ) : (
         <>
           {showForm && companyId !== null && (
+            <RequireRole allow={['OWNER', 'ADMIN']}>
             <div className="mb-6">
-              <ConnectForm companyId={companyId} onDone={() => setShowForm(false)} />
+              <ConnectForm key={`${companyId}-${connectParam ?? ''}`} companyId={companyId} initial={connectParam === 'MANYCHAT' ? MANYCHAT : null}
+                onDone={() => setShowForm(false)} />
             </div>
+            </RequireRole>
           )}
 
           {isLoading && <GlassCard><p className="text-sm text-gray-400">Loading connections…</p></GlassCard>}
 
-          {!isLoading && (connections?.length ?? 0) === 0 && (
+          {nothingConnected && (
             <GlassCard>
               <div className="py-8 text-center">
                 <p className="text-sm text-gray-300">No platforms connected yet.</p>
-                <p className="mt-1 text-xs text-gray-500">Connect GoHighLevel to start syncing KPIs.</p>
+                <p className="mt-1 text-xs text-gray-500">Connect GoHighLevel to start syncing KPIs. ManyChat is optional, for SMS broadcasts.</p>
               </div>
             </GlassCard>
           )}
@@ -81,19 +123,32 @@ export default function IntegrationsPage() {
             {(connections ?? []).map((conn) => (
               <ConnectionCard key={conn.id} conn={conn} onChanged={() => qc.invalidateQueries({ queryKey: ['connections', companyId] })} />
             ))}
+            {companyId !== null && <ManyChatConnectionCard key={companyId} companyId={companyId} />}
           </div>
+
+          {companyId !== null && (
+            <section id="lead-capture" ref={leadCapture} className="mt-8 scroll-mt-6">
+              <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-400">Lead capture</h2>
+              <div className="max-w-2xl">
+                <LeadCaptureCard key={companyId} companyId={companyId} onConnectManyChat={connectManyChat} />
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>
   )
 }
 
-function ConnectForm({ companyId, onDone }: { companyId: number; onDone: () => void }) {
+/** ManyChat isn't in the platform catalog (it has its own API, ManyChatController), so it's added here. */
+const MANYCHAT = 'MANYCHAT'
+
+function ConnectForm({ companyId, initial, onDone }: { companyId: number; initial: string | null; onDone: () => void }) {
   const qc = useQueryClient()
   const { data: platforms } = useQuery<PlatformInfo[]>({ queryKey: ['platforms'], queryFn: listPlatforms })
   const supported = (platforms ?? []).filter((p) => p.supported)
 
-  const [platform, setPlatform] = useState('GOHIGHLEVEL')
+  const [platform, setPlatform] = useState(initial ?? 'GOHIGHLEVEL')
   const [apiKey, setApiKey] = useState('')
   const [locationId, setLocationId] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -108,6 +163,29 @@ function ConnectForm({ companyId, onDone }: { companyId: number; onDone: () => v
     },
     onError: (err) => setError(apiErrorMessage(err, 'Could not connect')),
   })
+
+  const picker = (
+    <div>
+      <label className="label" htmlFor="connect-platform">Connector *</label>
+      <select id="connect-platform" className="input" value={platform} onChange={(e) => { setError(null); setPlatform(e.target.value) }}>
+        {supported.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
+        <option value={MANYCHAT}>ManyChat (optional, SMS broadcasts)</option>
+      </select>
+    </div>
+  )
+
+  if (platform === MANYCHAT) {
+    return (
+      <GlassCard>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {picker}
+          <div className="sm:col-span-3 max-w-xl">
+            <ManyChatConnectForm companyId={companyId} onDone={onDone} />
+          </div>
+        </div>
+      </GlassCard>
+    )
+  }
 
   return (
     <GlassCard>
@@ -127,12 +205,7 @@ function ConnectForm({ companyId, onDone }: { companyId: number; onDone: () => v
             <span> {selected.name} is a data source (no asset deployment).</span>
           )}
         </div>
-        <div>
-          <label className="label">Platform *</label>
-          <select className="input" value={platform} onChange={(e) => setPlatform(e.target.value)}>
-            {supported.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
-          </select>
-        </div>
+        {picker}
         <div>
           <label className="label">API key *</label>
           <input className="input" required value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="demo-key-123456" />
