@@ -28,6 +28,14 @@ public class CustomerProfile extends BaseTenantEntity {
     @Column(length = 1000)
     private String offer;
 
+    /** The core offer in full (Avatar OS): what, who for, price, what's included, guarantee, proof. */
+    @Column(name = "offer_details", columnDefinition = "LONGTEXT")
+    private String offerDetails;
+
+    /** The owner skipped the core offer for now; saving an offer clears it. */
+    @Column(name = "offer_skipped", nullable = false)
+    private boolean offerSkipped;
+
     @Column(length = 1000)
     private String audience;
 
@@ -37,6 +45,14 @@ public class CustomerProfile extends BaseTenantEntity {
 
     @Column(name = "avatar_updated_at")
     private Instant avatarUpdatedAt;
+
+    /** The positioning the owner chose in Avatar OS; every AI call for the customer gets it. */
+    @Column(columnDefinition = "LONGTEXT")
+    private String positioning;
+
+    /** The brand story the owner chose in Avatar OS; every AI call for the customer gets it. */
+    @Column(name = "brand_story", columnDefinition = "LONGTEXT")
+    private String brandStory;
 
     @Column(name = "banned_topics", length = 1000)
     private String bannedTopics;

@@ -3,6 +3,7 @@ package com.cmo2.strategists.dto;
 import com.cmo2.strategists.domain.ReviewGate;
 import com.cmo2.strategists.domain.StrategistMessage;
 import com.cmo2.strategists.domain.StrategistSession;
+import com.cmo2.strategists.service.StrategistDeliverables;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -29,22 +30,30 @@ public final class StrategistDtos {
         }
     }
 
+    /**
+     * @param deliverablesJson {"summary", "deliverables": [{"title", "body"}]}, or free text from sessions before
+     *                         the structured format
+     */
     public record SessionResponse(
             Long id, Long companyId, String agentCode, String agentName,
-            String status, String deliverablesJson, Instant createdAt
+            String status, String deliverablesJson, Instant createdAt,
+            Instant updatedAt, int messageCount, int deliverableCount
     ) {
-        public static SessionResponse of(StrategistSession s, String agentName) {
+        public static SessionResponse of(StrategistSession s, String agentName, int messageCount) {
             return new SessionResponse(s.getId(), s.getCompanyId(), s.getAgentCode(), agentName,
-                    s.getStatus().name(), s.getDeliverablesJson(), s.getCreatedAt());
+                    s.getStatus().name(), s.getDeliverablesJson(), s.getCreatedAt(), s.getUpdatedAt(), messageCount,
+                    StrategistDeliverables.parse(s.getDeliverablesJson()).sections().size());
         }
     }
 
     public record SessionDetailResponse(SessionResponse session, List<MessageResponse> messages) {}
 
-    public record GateResponse(String gateCode, int phase, String status, Long approvedBy, Instant approvedAt, String notes) {
-        public static GateResponse of(ReviewGate g) {
+    /** @param waiting this phase's sessions with deliverables not approved yet; approving again releases them */
+    public record GateResponse(String gateCode, int phase, String status, Long approvedBy, Instant approvedAt, String notes,
+                               int waiting) {
+        public static GateResponse of(ReviewGate g, int waiting) {
             return new GateResponse(g.getGateCode(), g.getPhase(), g.getStatus().name(),
-                    g.getApprovedBy(), g.getApprovedAt(), g.getNotes());
+                    g.getApprovedBy(), g.getApprovedAt(), g.getNotes(), waiting);
         }
     }
 

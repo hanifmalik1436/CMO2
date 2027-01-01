@@ -1,7 +1,10 @@
 package com.cmo2.shared.exceptions;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.ErrorResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -22,6 +25,8 @@ import java.util.stream.Collectors;
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     public record ApiError(Instant timestamp, int status, String error, String message, Object details) {}
 
@@ -67,8 +72,15 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiError> handleGeneric(Exception ex) {
-        // Log internally (handled by framework); return a safe, generic message.
+    public ResponseEntity<ApiError> handleGeneric(Exception ex, HttpServletRequest req) {
+        if (ex instanceof ErrorResponse spring && spring.getStatusCode().is4xxClientError()) {
+            // A request Spring itself refused (wrong content type, unreadable body, wrong method…): say so, not 500.
+            log.warn("Refused {} {}: {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+            HttpStatus status = HttpStatus.valueOf(spring.getStatusCode().value());
+            return build(status, spring.getBody().getDetail() != null ? spring.getBody().getDetail() : status.getReasonPhrase(), null);
+        }
+        // The stack trace goes to the server log only; the caller gets a safe, generic message.
+        log.error("Unexpected error on {} {}", req.getMethod(), req.getRequestURI(), ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred", null);
     }
 

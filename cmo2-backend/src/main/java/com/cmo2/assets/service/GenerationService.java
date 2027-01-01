@@ -134,7 +134,52 @@ public class GenerationService {
         return AssetResponse.of(draft);
     }
 
+    /**
+     * Stage 1 (Avatar OS hand-off): a draft of {@code type} that builds on {@code extraData} (a lead
+     * magnet, the positioning, the brand story). It waits for approval like any other.
+     */
+    @Transactional
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN','STRATEGIST')")
+    public GenerateResponse generateWithData(Long companyId, AssetType type, String brief, String extraData) {
+        if (type == AssetType.WEBSITE) throw ApiException.badRequest("A website can't be written from Avatar OS");
+        try (AiCallScope scope = AiCallScope.forCompany(companyId)) {
+            return generateInScope(companyId, type.name(), brief, extraData);
+        }
+    }
+
+    /**
+     * Stage 1 (Avatar OS hand-off): a draft whose text is already written, such as a lead magnet
+     * becoming an eBook. No AI call; it waits for approval like any other, and gets a Spanish copy
+     * on approval when the customer has those on.
+     */
+    @Transactional
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN','STRATEGIST')")
+    public AssetResponse draftFromText(Long companyId, AssetType type, String title, String body) {
+        Company company = TenantGuard.owned(companyRepository.findById(companyId))
+                .orElseThrow(() -> ApiException.notFound("Company not found"));
+        String t = title == null || title.isBlank() ? type.displayName + " — " + company.getName() : title.strip();
+        Asset draft = new Asset();
+        draft.setCompanyId(companyId);
+        draft.setType(type);
+        draft.setLanguage(Language.EN);
+        draft.setStatus(AssetStatus.PENDING_APPROVAL);
+        draft.setTitle(t.length() <= 255 ? t : t.substring(0, 255));
+        draft.setVersion(1);
+        draft.setTokensUsed(0);
+        boolean spanish = profiles.spanishCopies(company.getTenantId(), companyId);
+        draft.setContentJson(translator.toContentJson(draft.getTitle(), Language.EN, body, "avatar-os", spanish));
+        draft = assetRepository.save(draft);
+        events.publishEvent(new AssetGeneratedEvent(TenantContext.getTenantId(), companyId, draft.getId(), type.name()));
+        audit.record("ASSET_GENERATED", "Asset", String.valueOf(draft.getId()),
+                type.displayName + " from Avatar OS for company " + companyId);
+        return AssetResponse.of(draft);
+    }
+
     private GenerateResponse generateInScope(Long companyId, String typeName, String brief) {
+        return generateInScope(companyId, typeName, brief, null);
+    }
+
+    private GenerateResponse generateInScope(Long companyId, String typeName, String brief, String extraData) {
         AssetType type = parseType(typeName);
         Company company = TenantGuard.owned(companyRepository.findById(companyId))
                 .orElseThrow(() -> ApiException.notFound("Company not found"));
@@ -143,7 +188,7 @@ public class GenerationService {
         AiResult enResult = aiService.generate(
                 prompts.forGeneration(type.name(), type.displayName, company.getName(),
                         identity.identityBlock(company.getTenantId(), companyId), brief,
-                        type == AssetType.SMS_CAMPAIGN && capture.hasLink(company.getTenantId(), companyId)));
+                        type == AssetType.SMS_CAMPAIGN && capture.hasLink(company.getTenantId(), companyId), extraData));
 
         String title = type.displayName + " — " + company.getName();
         Asset english = new Asset();

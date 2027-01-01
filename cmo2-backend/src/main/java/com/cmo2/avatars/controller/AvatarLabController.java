@@ -87,9 +87,39 @@ public class AvatarLabController {
     }
 
     @PostMapping("/avatar-runs/{runId}/save-to-profile")
-    @Operation(summary = "Make this the customer's avatar for every AI call (OWNER/ADMIN)")
+    @Operation(summary = "Save this as the primary avatar, the one every AI call gets (OWNER/ADMIN)")
     public RunDetail saveToProfile(@PathVariable Long runId) {
         return lab.saveToProfile(runId);
+    }
+
+    @PostMapping("/avatar-runs/{runId}/save")
+    @Operation(summary = "Keep this among the saved avatars; it becomes primary if asked or if there is none (OWNER/ADMIN)")
+    public RunDetail save(@PathVariable Long runId, @RequestParam(defaultValue = "false") boolean primary) {
+        return lab.save(runId, primary);
+    }
+
+    @DeleteMapping("/avatar-runs/{runId}/save")
+    @Operation(summary = "Take this off the saved avatars; not the primary one (OWNER/ADMIN)")
+    public RunDetail unsave(@PathVariable Long runId) {
+        return lab.unsave(runId);
+    }
+
+    @PostMapping("/avatar-runs/{runId}/primary")
+    @Operation(summary = "Make this the primary avatar and put it in the profile (OWNER/ADMIN)")
+    public RunDetail makePrimary(@PathVariable Long runId) {
+        return lab.makePrimary(runId);
+    }
+
+    @PostMapping("/avatar-runs/{runId}/rewrite-final")
+    @Operation(summary = "Write the final avatar again from the steps as they are now, in the background")
+    public RunDetail rewriteFinal(@PathVariable Long runId) {
+        return lab.rewriteFinal(runId);
+    }
+
+    @PostMapping("/avatar-runs/{runId}/to-notion")
+    @Operation(summary = "Put this avatar in Notion under the customer's page (OWNER/ADMIN)")
+    public RunDetail toNotion(@PathVariable Long runId) {
+        return lab.toNotion(runId);
     }
 
     @DeleteMapping("/avatar-runs/{runId}")

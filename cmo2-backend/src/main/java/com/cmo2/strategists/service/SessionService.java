@@ -1,9 +1,9 @@
 package com.cmo2.strategists.service;
 
 import com.cmo2.ai.AiCallScope;
-import com.cmo2.ai.AiMessages.AiRequest;
 import com.cmo2.ai.AiMessages.AiResult;
-import com.cmo2.ai.AiModelTier;
+import com.cmo2.ai.PromptRegistry;
+import com.cmo2.ai.PromptRegistry.StrategistTurn;
 import com.cmo2.ai.AiService;
 import com.cmo2.customers.service.CustomerIdentityService;
 import com.cmo2.shared.audit.AuditService;
@@ -21,11 +21,14 @@ import com.cmo2.strategists.repository.StrategistMessageRepository;
 import com.cmo2.strategists.repository.StrategistSessionRepository;
 import com.cmo2.tenancy.domain.Company;
 import com.cmo2.tenancy.repository.CompanyRepository;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,10 +49,17 @@ public class SessionService {
     private final AuditService audit;
     private final ObjectMapper objectMapper;
     private final CustomerIdentityService identity;
+    private final PromptRegistry prompts;
+
+    /** The conversation each call carries: at most this many earlier messages … */
+    static final int HISTORY_MESSAGES = 30;
+    /** … and at most this many characters of them (newest kept). */
+    static final int HISTORY_CHARS = 40_000;
 
     public SessionService(StrategistSessionRepository sessionRepo, StrategistMessageRepository messageRepo,
                           CompanyRepository companyRepo, AgentRegistry agents, AiService aiService,
-                          AuditService audit, ObjectMapper objectMapper, CustomerIdentityService identity) {
+                          AuditService audit, ObjectMapper objectMapper, CustomerIdentityService identity,
+                          PromptRegistry prompts) {
         this.sessionRepo = sessionRepo;
         this.messageRepo = messageRepo;
         this.companyRepo = companyRepo;
@@ -58,6 +68,7 @@ public class SessionService {
         this.audit = audit;
         this.objectMapper = objectMapper;
         this.identity = identity;
+        this.prompts = prompts;
     }
 
     @Transactional
@@ -77,7 +88,7 @@ public class SessionService {
         saveMessage(session.getId(), MessageRole.SYSTEM, agent.getSystemPrompt(), 0);
         audit.record("STRATEGIST_SESSION_STARTED", "StrategistSession",
                 String.valueOf(session.getId()), agent.getName() + " for company " + companyId);
-        return SessionResponse.of(session, agent.getName());
+        return SessionResponse.of(session, agent.getName(), 0);
     }
 
     @Transactional
@@ -86,16 +97,16 @@ public class SessionService {
         StrategistSession session = ownedSession(sessionId);
         StrategistAgent agent = agents.requireByCode(session.getAgentCode());
 
+        // The conversation before this message: the strategist answers in its light.
+        Conversation history = conversation(sessionId);
         saveMessage(sessionId, MessageRole.USER, content, 0);
 
         AiResult result;
         try (AiCallScope scope = AiCallScope.forCompany(session.getCompanyId())) {
-            result = aiService.generate(new AiRequest(
-                    systemFor(agent, session),
-                    content,
-                    AiModelTier.STRATEGY,
-                    "STRAT:" + agent.getCode(),
-                    4096));
+            result = aiService.generate(prompts.forStrategistChat(agent.getCode(), agent.getSystemPrompt(),
+                    companyFacts(session), identity.identityBlock(session.getTenantId(), session.getCompanyId()),
+                    identity.figuresBlock(session.getTenantId(), session.getCompanyId()),
+                    history.turns(), history.omitted(), content));
         }
 
         StrategistMessage assistant = saveMessage(sessionId, MessageRole.ASSISTANT, result.text(),
@@ -109,29 +120,37 @@ public class SessionService {
         StrategistSession session = ownedSession(sessionId);
         StrategistAgent agent = agents.requireByCode(session.getAgentCode());
 
-        String ask = "Produce your full set of deliverables for this company. "
-                + "Deliverables expected: " + agent.getDeliverablesJson();
-        AiResult result;
+        List<String> names = agents.deliverables(agent);
+        Conversation history = conversation(sessionId);
+        JsonNode answer;
         try (AiCallScope scope = AiCallScope.forCompany(session.getCompanyId())) {
-            result = aiService.generate(new AiRequest(
-                    systemFor(agent, session), ask, AiModelTier.STRATEGY, "STRAT:" + agent.getCode(), 4096));
+            answer = aiService.generateJson(prompts.forStrategistDeliverables(agent.getCode(), agent.getSystemPrompt(),
+                    names, companyFacts(session), identity.identityBlock(session.getTenantId(), session.getCompanyId()),
+                    identity.figuresBlock(session.getTenantId(), session.getCompanyId()),
+                    history.turns(), history.omitted()), PromptRegistry.strategistDeliverablesSchema(names));
+        }
+        StrategistDeliverables deliverables = StrategistDeliverables.fromAnswer(answer, names);
+        if (deliverables.sections().isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "The AI returned no deliverables; try again");
         }
 
-        session.setDeliverablesJson(result.text());
+        // Back to COMPLETED even if an earlier set was approved: the new set waits for the phase's gate.
+        session.setDeliverablesJson(deliverables.toJson());
         session.setStatus(SessionStatus.COMPLETED);
         sessionRepo.save(session);
 
-        saveMessage(sessionId, MessageRole.ASSISTANT, result.text(),
-                (int) Math.min(Integer.MAX_VALUE, result.totalTokens()));
-        audit.record("STRATEGIST_DELIVERABLES", "StrategistSession", String.valueOf(sessionId), agent.getName());
-        return SessionResponse.of(session, agent.getName());
+        audit.record("STRATEGIST_DELIVERABLES", "StrategistSession", String.valueOf(sessionId),
+                agent.getName() + ": " + deliverables.sections().size() + " deliverable(s)");
+        return SessionResponse.of(session, agent.getName(), countMessages(sessionId));
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("hasAnyRole('OWNER','ADMIN','STRATEGIST','ANALYST','VIEWER')")
     public List<SessionResponse> list(Long companyId) {
+        TenantGuard.owned(companyRepo.findById(companyId))
+                .orElseThrow(() -> ApiException.notFound("Company not found"));
         return sessionRepo.findByCompanyIdOrderByCreatedAtDesc(companyId).stream()
-                .map(s -> SessionResponse.of(s, agentName(s.getAgentCode())))
+                .map(s -> SessionResponse.of(s, agentName(s.getAgentCode()), countMessages(s.getId())))
                 .toList();
     }
 
@@ -142,7 +161,8 @@ public class SessionService {
         List<MessageResponse> messages = messageRepo.findBySessionIdOrderByCreatedAtAsc(sessionId).stream()
                 .map(MessageResponse::of)
                 .toList();
-        return new SessionDetailResponse(SessionResponse.of(session, agentName(session.getAgentCode())), messages);
+        long chat = messages.stream().filter(m -> !MessageRole.SYSTEM.name().equals(m.role())).count();
+        return new SessionDetailResponse(SessionResponse.of(session, agentName(session.getAgentCode()), (int) chat), messages);
     }
 
     // ---- helpers -------------------------------------------------------------
@@ -161,14 +181,50 @@ public class SessionService {
         return messageRepo.save(m);
     }
 
-    /** The agent's prompt, the session's saved context, and the customer's identity block as it is now. */
-    private String systemFor(StrategistAgent agent, StrategistSession session) {
-        String block = identity.identityBlock(session.getTenantId(), session.getCompanyId());
-        String figures = identity.figuresBlock(session.getTenantId(), session.getCompanyId());
-        return (agent.getSystemPrompt() == null ? "" : agent.getSystemPrompt())
-                + "\n\nCompany context:\n" + (session.getContextJson() == null ? "{}" : session.getContextJson())
-                + (block.isBlank() ? "" : "\n\n" + block)
-                + (figures.isBlank() ? "" : "\n\n" + figures);
+    /** The earlier messages a call carries, oldest first, and how many older ones were left out. */
+    record Conversation(List<StrategistTurn> turns, int omitted) {}
+
+    /** The last {@link #HISTORY_MESSAGES} owner and strategist messages, within {@link #HISTORY_CHARS} characters. */
+    Conversation conversation(Long sessionId) {
+        List<StrategistMessage> all = messageRepo.findBySessionIdOrderByIdAsc(sessionId).stream()
+                .filter(m -> m.getRole() != MessageRole.SYSTEM && m.getContent() != null && !m.getContent().isBlank())
+                .toList();
+        List<StrategistTurn> kept = new ArrayList<>();
+        int chars = 0;
+        for (int i = all.size() - 1; i >= 0 && kept.size() < HISTORY_MESSAGES; i--) {
+            String text = all.get(i).getContent();
+            if (chars + text.length() > HISTORY_CHARS && !kept.isEmpty()) break;
+            chars += text.length();
+            kept.add(0, new StrategistTurn(all.get(i).getRole() == MessageRole.USER, text));
+        }
+        return new Conversation(kept, all.size() - kept.size());
+    }
+
+    private int countMessages(Long sessionId) {
+        return (int) messageRepo.countBySessionIdAndRoleNot(sessionId, MessageRole.SYSTEM);
+    }
+
+    /** The customer's facts saved when the session started, one per line (single lines: data, not instructions). */
+    private String companyFacts(StrategistSession session) {
+        if (session.getContextJson() == null || session.getContextJson().isBlank()) return "";
+        try {
+            JsonNode ctx = objectMapper.readTree(session.getContextJson());
+            StringBuilder sb = new StringBuilder();
+            JsonNode co = ctx.path("company");
+            line(sb, "Name", co.path("name").asText(null));
+            line(sb, "Industry", co.path("industry").asText(null));
+            line(sb, "Brand voice", co.path("brandVoice").asText(null));
+            line(sb, "Website", co.path("website").asText(null));
+            line(sb, "Audience persona", ctx.path("avatarPersona").asText(null));
+            return sb.toString().strip();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static void line(StringBuilder sb, String label, String value) {
+        if (value == null || value.isBlank() || "null".equals(value)) return;
+        sb.append(label).append(": ").append(value.replaceAll("\\s+", " ").strip()).append('\n');
     }
 
     private String buildContext(Company company, String avatarPersona) {

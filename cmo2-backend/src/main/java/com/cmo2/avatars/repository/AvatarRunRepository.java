@@ -16,6 +16,10 @@ public interface AvatarRunRepository extends JpaRepository<AvatarRun, Long> {
 
     boolean existsByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId, String status);
 
+    List<AvatarRun> findByTenantIdAndCompanyIdAndPrimaryTrue(Long tenantId, Long companyId);
+
+    List<AvatarRun> findByTenantIdAndCompanyIdAndSavedTrueOrderByIdDesc(Long tenantId, Long companyId);
+
     /** Takes a failed attempt for another go; 0 if someone else already has, so it never runs twice at once. */
     @Modifying
     @Transactional

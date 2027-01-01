@@ -34,7 +34,7 @@ It is not a self-serve SaaS: there is no public sign-up (`CMO2_SELF_REGISTRATION
 | Layer | Choice |
 |---|---|
 | Backend | Java 17, Spring Boot 3.3.5, Spring Security 6 (JWT), Spring Data JPA / Hibernate 6 |
-| Database | MySQL 8 with **Flyway** (`V1`–`V28`); tests run on **H2** |
+| Database | MySQL 8 with **Flyway** (`V1`–`V33`); tests run on **H2** |
 | Scheduling | **Quartz** (JDBC job store in MySQL, in-memory in tests); Spring `@Scheduled` for syncs and sweeps |
 | Real-time | Spring WebSocket / STOMP (loop progress) |
 | AI | Anthropic Java SDK 2.34 (Claude); OpenAI Chat Completions over `RestClient`; both behind `AiService` |
@@ -59,7 +59,7 @@ Don't add microservices, a message broker or global "services" folders.
 | `auth` | login, register (first user only), refresh, team/invites, roles |
 | `tenancy` | tenants, companies (customers), timezone |
 | `customers` | customer profile, GHL facts, versioned **brand canon** (owner-approved), **identity block** for every AI call |
-| `avatars` | **Avatar Lab**: reviews → customer avatar attempts; a saved one becomes the profile's `avatar`, part of the identity block |
+| `avatars` | **Avatar Lab**, five stages in order, each fed by the one before: (1) competitors (name, optional page, their reviews; up to 5) → the 13 research steps of the owner's Avatars OS, run in order, each fed by the ones before (avatar, market thinking, pains and desires, day in the life, preferred methods 1 and 2, survival and enjoyment, topics and keywords, problem statements, questions, colloquialisms, need and desire statements, relevant phrases) → a **final customer avatar** compiled from them; several avatars can be saved per customer and one is **primary**: only the primary one's final avatar goes in the profile's `avatar` (identity block); stages 2–5 build on the primary by default or on another saved avatar chosen per run (`avatar_os_works.avatar_run_id`, which also swaps the identity block's avatar for that run), and read the nine market-tool steps as "market language" DATA. Competitor sites are read with up to two of their about/services/pricing/reviews pages, and a reviews page link (not Google) is read into the reviews. After the final avatar, its fields (name, core desire, niches, demographics, personality types) are read into `fields_json`; editing a step marks the final avatar stale until it is rewritten. A finished run notifies the team's Slack (`TeamNotifier`), and an avatar can be sent to the customer's Notion page (`docs/service/NotionAvatarExport`). **Avatar OS** (`avatars/os/`): (2) core offer (drafted from the customer's website for the owner to check), positioning (reads the avatar's competitors), brand story (reads positioning); (3) lead magnet ideas, lead magnet; (4) Story Miner, Story Time; (5) referral partners, each run kept per customer; the chosen brand story and positioning and the core offer join the identity block, and a lead magnet hands off to the Asset Generator (eBook, landing page, emails). Links and files are read with `studio/service/SourceIntake` |
 | `integrations` | `gohighlevel/` (`GhlGateway`, OAuth, agency, `GhlLocationReader`, `GhlSocialPlanner`, `GhlCustomValues`, `capability/`), sync, webhooks |
 | `analytics` | KPI snapshots, **daily rollups**, week-over-week trends, forecast / what-if |
 | `assets` | generation (EN + ES), **approvals**, publishing (`Deployer`), asset activity |
@@ -67,7 +67,7 @@ Don't add microservices, a message broker or global "services" folders.
 | `docs` | the owner's Notion / Confluence / Linear / Slack: clients, connections, per-customer targets, `DocumentationService`, `LinearTaskService` |
 | `ai` | `AiService`, `AiRouter`, providers, `PromptRegistry`, `JsonSchemas`, budgets, AI call log |
 | `alerts`, `reports` | KPI alert rules and PDF reports |
-| `strategists`, `billing` | **Legacy** from the original SaaS plan (17 strategist agents; Stripe billing for CMO² itself). Keep working; don't extend without a reason. |
+| `strategists`, `billing` | **Legacy** from the original SaaS plan (19 strategist agents; Stripe billing for CMO² itself). Keep working; don't extend without a reason. The strategists now follow the AI rules (chat memory, JSON deliverables), and every approved deliverable feeds Stage 1 in full, within `cmo2.loop.strategy-max-chars`. |
 
 ### Frontend (`cmo2-frontend/src/`)
 `app/` (shell, routes, `RequireAuth`, `RequireRole`), `features/` (one folder per module:
@@ -99,7 +99,7 @@ Frontend features mirror backend modules.
      git-ignored.
 4. **Webhooks are verified before they're trusted**: GHL with Ed25519 (`X-GHL-Signature`), Stripe
    with its signing secret. They are persisted raw to `webhook_events`.
-5. **Schema changes only through Flyway.** The next migration is **`V29__…sql`**. Hibernate runs
+5. **Schema changes only through Flyway.** The next migration is **`V34__…sql`**. Hibernate runs
    with `ddl-auto=validate`, and tests build the schema from entities, so entity mappings must match
    the SQL exactly:
    - use `@Column(columnDefinition = "LONGTEXT")`, never `@Lob`

@@ -43,12 +43,32 @@ public class StubAiProvider implements AiProvider {
             text = StubAvatarWriter.master(kind.substring("AVATAR_MASTER:".length()), request.userPrompt());
         } else if (kind.startsWith("AVATAR:")) {
             text = StubAvatarWriter.section(kind.substring("AVATAR:".length()), request.userPrompt());
+        } else if (kind.startsWith("STRAT_DELIVERABLES:") && request.jsonSchema() != null) {
+            text = strategistDeliverables(kind.substring("STRAT_DELIVERABLES:".length()), request.jsonSchema(), request.userPrompt());
+        } else if (kind.startsWith("AVATAR_OS:") && request.jsonSchema() != null) {
+            text = StubAvatarOsWriter.step(kind.substring("AVATAR_OS:".length()), request.jsonSchema(), request.userPrompt());
+        } else if ("AVATAR_FIELDS".equals(kind) && request.jsonSchema() != null) {
+            text = """
+                    {"name":"Careful Chris","coreDesire":"Health","niches":["Busy professionals","New to training"],\
+                    "ageRange":"35-50 (estimate)","gender":"Mixed","location":"Near the gym","income":"$60k-$120k (estimate)",\
+                    "companyRevenue":"","nicheSize":"Tens of thousands locally (estimate)","personalityTypes":["ISTJ","ISFJ"],\
+                    "oneLiner":"A busy, careful beginner who wants to get fit without getting hurt or judged."}""";
+        } else if ("OFFER_DRAFT".equals(kind)) {
+            text = """
+                    What it is: The main service described on the website (demo)
+                    Who it's for: The people the website speaks to (demo)
+                    Price: (to confirm)
+                    What's included: (to confirm)
+                    Guarantee: (to confirm)
+                    Proof: (to confirm)""";
+        } else if (kind.startsWith("AVATAR_OS_CHAT:")) {
+            text = StubAvatarOsWriter.chat(kind.substring("AVATAR_OS_CHAT:".length()), request.userPrompt());
         } else if (request.jsonSchema() != null) {
             text = sampleJson(request.jsonSchema(), "answer").toString();
         } else if (kind.startsWith("WEBSITE:")) {
             text = websitePage(kind.substring("WEBSITE:".length()));
         } else if (kind.startsWith("STRAT:")) {
-            text = strategistDeliverable(kind.substring("STRAT:".length()));
+            text = strategistChat(kind.substring("STRAT:".length()), request.userPrompt());
         } else {
             text = switch (kind) {
                 case "EMAIL_SEQUENCE" -> emailSequence();
@@ -216,6 +236,54 @@ public class StubAiProvider implements AiProvider {
     }
 
     /** Demo strategist deliverables; Market Analysis returns the TAM/SAM/SOM exit-criteria set. */
+    /** Demo chat answer that shows how much of the conversation it was given. */
+    private String strategistChat(String agentCode, String userPrompt) {
+        String message = userPrompt;
+        int at = userPrompt.lastIndexOf("The owner's new message:\n");
+        if (at >= 0) {
+            message = userPrompt.substring(at + "The owner's new message:\n".length());
+            int end = message.indexOf("\n\nAnswer it in your role");
+            if (end >= 0) message = message.substring(0, end);
+        }
+        int earlier = countOf(userPrompt, "\nOWNER: ") + (userPrompt.startsWith("OWNER: ") ? 1 : 0) + countOf(userPrompt, "\nYOU: ");
+        String quoted = message.strip().length() <= 120 ? message.strip() : message.strip().substring(0, 120) + "…";
+        return "**" + agentCode.replace('_', ' ') + " (demo)**\n\n"
+                + "You asked: \"" + quoted + "\"\n\n"
+                + (earlier == 0 ? "This is the start of our conversation." : "I have " + earlier + " earlier message"
+                + (earlier == 1 ? "" : "s") + " of our conversation in view.")
+                + "\n\n- A concrete next step for this customer\n- What to measure\n\n(Demo output — connect a real AI provider for live strategy.)";
+    }
+
+    private static int countOf(String text, String part) {
+        int n = 0;
+        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + part.length())) n++;
+        return n;
+    }
+
+    /** Demo deliverables: one section per name the schema allows, the agent's demo text in the first. */
+    @SuppressWarnings("unchecked")
+    private String strategistDeliverables(String agentCode, Map<String, Object> schema, String userPrompt) {
+        List<String> names = List.of("Deliverables");
+        try {
+            Map<String, Object> items = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) schema.get("properties"))
+                    .get("deliverables")).get("items");
+            names = (List<String>) ((Map<String, Object>) ((Map<String, Object>) items.get("properties")).get("title")).get("enum");
+        } catch (RuntimeException ignored) {
+            // Fall back to one section.
+        }
+        boolean fromChat = userPrompt.contains("\nOWNER: ") || userPrompt.contains("The conversation so far");
+        com.fasterxml.jackson.databind.node.ObjectNode root = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        root.put("summary", "Demo summary for " + agentCode.replace('_', ' ') + ": focus on the customer's best-fit audience "
+                + "and one measurable offer this month" + (fromChat ? ", as agreed in the conversation." : "."));
+        com.fasterxml.jackson.databind.node.ArrayNode items = root.putArray("deliverables");
+        for (int i = 0; i < names.size(); i++) {
+            String body = i == 0 ? strategistDeliverable(agentCode)
+                    : "- Demo " + names.get(i).toLowerCase() + " for this customer\n- Next step and owner\n- How to measure it";
+            items.addObject().put("title", names.get(i)).put("body", body);
+        }
+        return root.toString();
+    }
+
     private String strategistDeliverable(String agentCode) {
         if ("MARKET_ANALYSIS".equals(agentCode)) {
             return "# Market Analysis — Deliverables\n\n"
