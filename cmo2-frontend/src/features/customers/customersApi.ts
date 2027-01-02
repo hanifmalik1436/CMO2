@@ -1,7 +1,7 @@
 import { api } from '../../lib/api'
 import type {
-  AiInteraction, CustomerCanon, CustomerProfile, CustomerProfileInput, CycleRecord, Experiment, GhlAgencyStatus, GhlModeInfo,
-  GhlSubAccount, IdentityPreview, KpiTrend, LearningRecord, LoopSchedule, LoopScheduleInput,
+  AiInteraction, CustomerCanon, CustomerProfile, CustomerProfileInput, CycleRecord, Experiment, GhlAgencyStatus, GhlCustomer, GhlModeInfo,
+  GhlSubAccount, IdentityPreview, IndividualCustomerInput, KpiTrend, LearningRecord, LoopSchedule, LoopScheduleInput,
 } from '../../lib/types'
 
 export async function getGhlMode(): Promise<GhlModeInfo> {
@@ -22,6 +22,14 @@ export async function disconnectAgency(): Promise<void> {
 
 export async function listSubAccounts(): Promise<GhlSubAccount[]> {
   return (await api.get<GhlSubAccount[]>('/api/ghl/sub-accounts')).data
+}
+
+export async function listCustomers(): Promise<GhlCustomer[]> {
+  return (await api.get<GhlCustomer[]>('/api/ghl/customers')).data
+}
+
+export async function addIndividualCustomer(input: IndividualCustomerInput): Promise<GhlCustomer> {
+  return (await api.post<GhlCustomer>('/api/ghl/customers/individual', input)).data
 }
 
 export async function enableSubAccount(locationId: string): Promise<GhlSubAccount> {

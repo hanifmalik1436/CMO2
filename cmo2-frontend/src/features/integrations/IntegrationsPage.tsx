@@ -6,6 +6,7 @@ import { TrafficLight } from '../../components/ui/TrafficLight'
 import RequireRole from '../../app/guards/RequireRole'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
+import { CustomerOptions, WorkingOn, useCustomerChoice } from '../customers/CustomerPicker'
 import {
   connectPlatform,
   disconnect,
@@ -26,8 +27,8 @@ export default function IntegrationsPage() {
 
   // The customer is kept in the link (?companyId=…) so a reload keeps it and other pages can link here.
   const [params, setParams] = useSearchParams()
-  const wanted = Number(params.get('companyId'))
-  const companyId = activeCompanies.find((c) => c.id === wanted)?.id ?? activeCompanies[0]?.id ?? null
+  const company = useCustomerChoice(activeCompanies, Number(params.get('companyId')) || null)
+  const companyId = company?.id ?? null
   const setCompanyId = (id: number) => {
     const next = new URLSearchParams(params)
     next.set('companyId', String(id))
@@ -82,9 +83,7 @@ export default function IntegrationsPage() {
           <div className="flex items-center gap-2">
             <select className="input w-48" value={companyId ?? ''} onChange={(e) => setCompanyId(Number(e.target.value))}>
               {activeCompanies.length === 0 && <option value="">No companies</option>}
-              {activeCompanies.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
+              <CustomerOptions companies={activeCompanies} />
             </select>
             <RequireRole allow={['OWNER', 'ADMIN']}>
               <button className="btn-primary" disabled={companyId === null} onClick={() => setShowForm(!showForm)}>
@@ -94,6 +93,8 @@ export default function IntegrationsPage() {
           </div>
         }
       />
+
+      <WorkingOn company={company} />
 
       {activeCompanies.length === 0 ? (
         <GlassCard><p className="text-sm text-gray-300">Add a company first.</p></GlassCard>
@@ -121,7 +122,10 @@ export default function IntegrationsPage() {
 
           <div className="space-y-4">
             {(connections ?? []).map((conn) => (
-              <ConnectionCard key={conn.id} conn={conn} onChanged={() => qc.invalidateQueries({ queryKey: ['connections', companyId] })} />
+              <ConnectionCard key={conn.id} conn={conn} onChanged={() => {
+                qc.invalidateQueries({ queryKey: ['connections', companyId] })
+                qc.invalidateQueries({ queryKey: ['ghl'] })
+              }} />
             ))}
             {companyId !== null && <ManyChatConnectionCard key={companyId} companyId={companyId} />}
           </div>
@@ -159,6 +163,7 @@ function ConnectForm({ companyId, initial, onDone }: { companyId: number; initia
     mutationFn: () => connectPlatform(companyId, { platform, apiKey: apiKey.trim(), locationId: locationId.trim() || undefined }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['connections', companyId] })
+      qc.invalidateQueries({ queryKey: ['ghl'] })
       onDone()
     },
     onError: (err) => setError(apiErrorMessage(err, 'Could not connect')),

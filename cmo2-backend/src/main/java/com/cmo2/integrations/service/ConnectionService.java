@@ -18,7 +18,10 @@ import com.cmo2.shared.billing.PlanLimits;
 import com.cmo2.shared.crypto.AesGcmService;
 import com.cmo2.shared.exceptions.ApiException;
 import com.cmo2.shared.tenancy.TenantGuard;
+import com.cmo2.tenancy.domain.Company;
+import com.cmo2.tenancy.domain.CustomerType;
 import com.cmo2.tenancy.repository.CompanyRepository;
+import com.cmo2.tenancy.service.CompanyService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,9 +39,11 @@ public class ConnectionService {
     /** A GHL sub-account reached through the agency connection, with a cached ~24h location token. */
     public static final String AUTH_MODE_GHL_AGENCY = "GHL_AGENCY";
     private static final long TOKEN_REFRESH_MARGIN_SECONDS = 300;
+    private static final int MAX_LOCATION_ID = 64;
 
     private final PlatformConnectionRepository connectionRepo;
     private final CompanyRepository companyRepo;
+    private final CompanyService companyService;
     private final ConnectorRegistry connectors;
     private final AesGcmService crypto;
     private final AuditService audit;
@@ -47,6 +52,7 @@ public class ConnectionService {
 
     public ConnectionService(PlatformConnectionRepository connectionRepo,
                              CompanyRepository companyRepo,
+                             CompanyService companyService,
                              ConnectorRegistry connectors,
                              AesGcmService crypto,
                              AuditService audit,
@@ -54,6 +60,7 @@ public class ConnectionService {
                              GhlAgencyService ghlAgency) {
         this.connectionRepo = connectionRepo;
         this.companyRepo = companyRepo;
+        this.companyService = companyService;
         this.connectors = connectors;
         this.crypto = crypto;
         this.audit = audit;
@@ -107,6 +114,7 @@ public class ConnectionService {
         conn.setApiKeyLast4(last4(req.apiKey()));
         conn.setLocationId(emptyToNull(req.locationId()));
 
+        linkLocation(conn);
         applyHealth(conn, connector.testConnection(credentials(conn)));
         conn = connectionRepo.save(conn);
 
@@ -143,6 +151,7 @@ public class ConnectionService {
         if (req.locationId() != null) {
             conn.setLocationId(emptyToNull(req.locationId()));
         }
+        linkLocation(conn);
         applyHealth(conn, connectors.require(conn.getPlatform()).testConnection(credentials(conn)));
         conn = connectionRepo.save(conn);
         audit.record("PLATFORM_RECONNECTED", "PlatformConnection", String.valueOf(conn.getId()), null);
@@ -157,6 +166,31 @@ public class ConnectionService {
         conn.setHealth(Health.RED);
         connectionRepo.save(conn);
         audit.record("PLATFORM_DISCONNECTED", "PlatformConnection", String.valueOf(conn.getId()), null);
+    }
+
+    /** True when this connection reaches a real account, so each sync makes real calls (false for demo keys). */
+    public boolean isLive(PlatformConnection conn) {
+        return AUTH_MODE_GHL_AGENCY.equals(conn.getAuthMode())
+                || connectors.require(conn.getPlatform()).isLive(credentials(conn));
+    }
+
+    /**
+     * Records a real GHL sub-account on its customer, so the same one can't be added twice (by key and
+     * through the agency). Demo keys are skipped: their location ids are made up and often repeat.
+     */
+    private void linkLocation(PlatformConnection conn) {
+        String locationId = conn.getLocationId();
+        if (conn.getPlatform() != Platform.GOHIGHLEVEL || locationId == null || !isLive(conn)) {
+            return;
+        }
+        if (locationId.length() > MAX_LOCATION_ID) {
+            throw ApiException.badRequest("Invalid GHL location id");
+        }
+        Company company = TenantGuard.owned(companyRepo.findById(conn.getCompanyId()))
+                .orElseThrow(() -> ApiException.notFound("Company not found"));
+        if (!locationId.equals(company.getGhlLocationId())) {
+            companyService.linkGhlLocation(company.getId(), locationId, CustomerType.INDIVIDUAL);
+        }
     }
 
     // --- shared helpers (also used by SyncService) ----------------------------

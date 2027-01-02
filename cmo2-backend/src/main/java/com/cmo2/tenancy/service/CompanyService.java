@@ -9,6 +9,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import com.cmo2.shared.tenancy.TenantGuard;
 import com.cmo2.tenancy.domain.Company;
 import com.cmo2.tenancy.domain.CompanyStatus;
+import com.cmo2.tenancy.domain.CustomerType;
 import com.cmo2.tenancy.dto.CompanyDtos.CompanyResponse;
 import com.cmo2.tenancy.dto.CompanyDtos.CreateCompanyRequest;
 import com.cmo2.tenancy.dto.CompanyDtos.UpdateCompanyRequest;
@@ -106,9 +107,10 @@ public class CompanyService {
      */
     @Transactional
     @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
-    public CompanyResponse linkGhlLocation(Long id, String locationId) {
+    public CompanyResponse linkGhlLocation(Long id, String locationId, CustomerType type) {
         Company company = findOwned(id);
         company.setGhlLocationId(locationId);
+        company.setCustomerType(type);
         try {
             company = companyRepository.saveAndFlush(company);
         } catch (DataIntegrityViolationException e) {
@@ -176,6 +178,6 @@ public class CompanyService {
     private static CompanyResponse toResponse(Company c) {
         return new CompanyResponse(
                 c.getId(), c.getName(), c.getIndustry(), c.getBrandVoice(), c.getWebsite(), c.getTimezone(),
-                c.getGhlLocationId(), c.getStatus(), c.getOnboardingStep(), c.getCreatedAt());
+                c.getGhlLocationId(), c.getCustomerType(), c.getStatus(), c.getOnboardingStep(), c.getCreatedAt());
     }
 }

@@ -5,6 +5,7 @@ import RequireRole from '../../app/guards/RequireRole'
 import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
+import { CustomerOptions, WorkingOn, useCustomerChoice } from '../customers/CustomerPicker'
 import { Icon } from '../studio/icons'
 import { combineAvatarRuns, listAvatarRuns, STEPS } from './avatarLabApi'
 import { OsTab } from './os/OsTab'
@@ -26,7 +27,7 @@ export default function AvatarLabPage() {
   const [params, setParams] = useSearchParams()
   const companies = useQuery<Company[]>({ queryKey: ['companies'], queryFn: listCompanies })
   const active = (companies.data ?? []).filter((c) => c.status === 'ACTIVE')
-  const company = active.find((c) => c.id === Number(params.get('companyId'))) ?? active[0]
+  const company = useCustomerChoice(active, Number(params.get('companyId')) || null)
   const companyId = company?.id
   const runs = useQuery<AvatarRunSummary[]>({
     queryKey: ['avatar-runs', companyId], queryFn: () => listAvatarRuns(companyId as number), enabled: companyId !== undefined,
@@ -73,11 +74,12 @@ export default function AvatarLabPage() {
           <label className="flex items-center gap-2 text-xs text-gray-400">
             <span className="hidden sm:inline">Customer</span>
             <select className="input h-9 w-40 py-0 sm:w-56" aria-label="Customer" value={company.id} onChange={(e) => setParams(tab === 'avatar' ? { companyId: e.target.value } : { companyId: e.target.value, tab })}>
-              {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <CustomerOptions companies={active} />
             </select>
           </label>
         )}
       />
+      <WorkingOn company={company} />
       {company && <Journey key={`journey-${company.id}`} companyId={company.id} tab={tab} runs={runs.data} onOpen={go} />}
       {company && tab !== 'avatar' && <OsTab key={`stage-${company.id}`} companyId={company.id} tab={tab as OsTabKey} onGo={go} />}
       {companies.isLoading && <GlassCard><p className="text-sm text-gray-400">Loading customers…</p></GlassCard>}

@@ -30,25 +30,27 @@ public class SyncScheduler {
 
     private final PlatformConnectionRepository connectionRepo;
     private final SyncService syncService;
+    private final ConnectionService connectionService;
     private final Duration liveSyncEvery;
 
     public SyncScheduler(PlatformConnectionRepository connectionRepo, SyncService syncService,
+                         ConnectionService connectionService,
                          @Value("${cmo2.integrations.gohighlevel.live-sync-minutes:15}") long liveSyncMinutes) {
         this.connectionRepo = connectionRepo;
         this.syncService = syncService;
+        this.connectionService = connectionService;
         this.liveSyncEvery = Duration.ofMinutes(Math.max(1, liveSyncMinutes));
     }
 
     /**
-     * Agency-linked sub-accounts are always live and one sync makes a few dozen GHL calls, so they
-     * sync every {@code live-sync-minutes} rather than on every sweep. Demo connections keep the
-     * sweep's pace.
+     * One sync of a real sub-account makes a few dozen GHL calls, so live connections (through the
+     * agency or with the customer's own key) sync every {@code live-sync-minutes} rather than on
+     * every sweep. Demo connections keep the sweep's pace.
      */
     boolean due(PlatformConnection conn, Instant now) {
-        if (!ConnectionService.AUTH_MODE_GHL_AGENCY.equals(conn.getAuthMode()) || conn.getLastSyncAt() == null) {
-            return true;
-        }
-        return !conn.getLastSyncAt().plus(liveSyncEvery).isAfter(now);
+        return conn.getLastSyncAt() == null
+                || !conn.getLastSyncAt().plus(liveSyncEvery).isAfter(now)
+                || !connectionService.isLive(conn);
     }
 
     @Scheduled(
@@ -62,11 +64,11 @@ public class SyncScheduler {
         log.debug("Scheduled sync sweep over {} connection(s)", connections.size());
         Instant now = Instant.now();
         for (PlatformConnection conn : connections) {
-            if (!due(conn, now)) {
-                continue;
-            }
             TenantContext.set(conn.getTenantId(), null);
             try {
+                if (!due(conn, now)) {
+                    continue;
+                }
                 syncService.syncConnection(conn.getId(), SyncType.SCHEDULED);
             } catch (Exception e) {
                 log.warn("Scheduled sync errored for connection {}: {}", conn.getId(), e.getMessage());

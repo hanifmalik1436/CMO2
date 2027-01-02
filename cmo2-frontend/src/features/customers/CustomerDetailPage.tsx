@@ -11,9 +11,12 @@ import { LearningPanel } from './LearningPanel'
 import { AvatarCard } from './AvatarCard'
 import { LogoCard } from './LogoCard'
 import { CanonCard } from './CanonCard'
+import { listCompanies } from '../companies/companiesApi'
+import { CustomerTypeBadge } from './CustomerPicker'
+import { CreateLinks } from './IndividualCustomers'
 import { getCustomerProfile, getIdentityBlock, getWeekTrends, updateCustomerProfile } from './customersApi'
 import { METRIC_ORDER, kpiLabel, kpiValue } from '../integrations/kpiFormat'
-import type { CustomerProfile, CustomerProfileInput, IdentityPreview as IdentityPreviewData, KpiTrend } from '../../lib/types'
+import type { Company, CustomerProfile, CustomerProfileInput, IdentityPreview as IdentityPreviewData, KpiTrend } from '../../lib/types'
 
 // Mirrors UpdateProfileRequest's Bean Validation on the backend.
 const schema = z.object({
@@ -48,6 +51,8 @@ export default function CustomerDetailPage() {
     queryFn: () => getCustomerProfile(companyId),
     enabled: Number.isFinite(companyId),
   })
+  const companies = useQuery<Company[]>({ queryKey: ['companies'], queryFn: listCompanies })
+  const company = companies.data?.find((c) => c.id === companyId)
 
   return (
     <div>
@@ -56,6 +61,12 @@ export default function CustomerDetailPage() {
         title={profile.data?.name ?? 'Customer'}
         subtitle="What CMO² knows about this business. Every AI call for this customer starts from it."
       />
+      {profile.data && (
+        <div className="-mt-3 mb-6 flex flex-wrap items-center gap-3 text-sm">
+          {company && <CustomerTypeBadge type={company.customerType} />}
+          <CreateLinks companyId={companyId} />
+        </div>
+      )}
       {profile.isLoading && <GlassCard><p className="text-sm text-gray-400">Loading customer…</p></GlassCard>}
       {profile.isError && (
         <GlassCard><p className="text-sm text-red-300">{apiErrorMessage(profile.error, 'Could not load this customer')}</p></GlassCard>

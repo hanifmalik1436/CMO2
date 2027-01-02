@@ -1,6 +1,8 @@
 package com.cmo2.integrations.gohighlevel;
 
 import com.cmo2.integrations.gohighlevel.GhlAgencyService.AgencyStatus;
+import com.cmo2.integrations.gohighlevel.GhlCustomerService.AddIndividualRequest;
+import com.cmo2.integrations.gohighlevel.GhlCustomerService.Customer;
 import com.cmo2.integrations.gohighlevel.GhlCustomerService.SubAccount;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -75,6 +77,19 @@ public class GhlController {
     public List<SubAccount> subAccounts() {
         mode.requireAgencyMode();
         return customers.listSubAccounts();
+    }
+
+    @GetMapping("/customers")
+    @Operation(summary = "Every active customer, agency and individual, with its GHL connection (works without the agency)")
+    public List<Customer> customers() {
+        return customers.listCustomers();
+    }
+
+    @PostMapping("/customers/individual")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Add a customer with their own GHL account, using a token from it")
+    public Customer addIndividual(@Valid @RequestBody AddIndividualRequest request) {
+        return customers.addIndividual(request);
     }
 
     @PostMapping("/sub-accounts/{locationId}/enable")

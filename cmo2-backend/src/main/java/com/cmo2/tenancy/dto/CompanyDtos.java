@@ -1,6 +1,7 @@
 package com.cmo2.tenancy.dto;
 
 import com.cmo2.tenancy.domain.CompanyStatus;
+import com.cmo2.tenancy.domain.CustomerType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -33,6 +34,7 @@ public final class CompanyDtos {
             String website,
             String timezone,
             String ghlLocationId,
+            CustomerType customerType,
             CompanyStatus status,
             int onboardingStep,
             Instant createdAt

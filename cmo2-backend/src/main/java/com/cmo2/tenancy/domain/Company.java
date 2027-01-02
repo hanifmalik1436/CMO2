@@ -40,6 +40,10 @@ public class Company extends BaseTenantEntity {
     private String ghlLocationId;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "customer_type", nullable = false, length = 24)
+    private CustomerType customerType = CustomerType.INDIVIDUAL;
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
     private CompanyStatus status = CompanyStatus.ACTIVE;
 

@@ -23,6 +23,11 @@ public interface PlatformConnector {
     /** Push generated content to the platform. */
     DeployResult deployAsset(DeployRequest request);
 
+    /** True when these credentials reach a real account (false for demo keys). */
+    default boolean isLive(PlatformCredentials credentials) {
+        return credentials != null;
+    }
+
     /** Whether this platform accepts deployed assets (false for pure data sources like payments). */
     default boolean deploysAssets() {
         return true;

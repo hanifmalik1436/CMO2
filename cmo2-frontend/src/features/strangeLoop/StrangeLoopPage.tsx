@@ -4,6 +4,7 @@ import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
 import RequireRole from '../../app/guards/RequireRole'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
+import { CustomerOptions, WorkingOn, useCustomerChoice } from '../customers/CustomerPicker'
 import { listCycles, runCycle } from './loopApi'
 import { loopTopic, subscribe } from '../../lib/ws'
 import { useSession } from '../../stores/session'
@@ -28,10 +29,9 @@ export default function StrangeLoopPage() {
   const { data: companies } = useQuery<Company[]>({ queryKey: ['companies'], queryFn: listCompanies })
   const activeCompanies = useMemo(() => (companies ?? []).filter((c) => c.status === 'ACTIVE'), [companies])
 
-  const [companyId, setCompanyId] = useState<number | null>(null)
-  useEffect(() => {
-    if (companyId === null && activeCompanies.length > 0) setCompanyId(activeCompanies[0].id)
-  }, [activeCompanies, companyId])
+  const [chosen, setCompanyId] = useState<number | null>(null)
+  const company = useCustomerChoice(activeCompanies, chosen)
+  const companyId = company?.id ?? null
 
   const { data: iterations } = useQuery<LoopIteration[]>({
     queryKey: ['loop', 'cycles', companyId],
@@ -97,9 +97,7 @@ export default function StrangeLoopPage() {
               onChange={(e) => setCompanyId(Number(e.target.value))}
             >
               {activeCompanies.length === 0 && <option value="">No companies</option>}
-              {activeCompanies.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
+              <CustomerOptions companies={activeCompanies} />
             </select>
             <RequireRole allow={['OWNER', 'ADMIN', 'STRATEGIST']}>
               <button
@@ -113,6 +111,8 @@ export default function StrangeLoopPage() {
           </div>
         }
       />
+
+      <WorkingOn company={company} />
 
       {activeCompanies.length === 0 ? (
         <GlassCard>

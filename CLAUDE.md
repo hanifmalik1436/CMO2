@@ -14,7 +14,9 @@ GoHighLevel (GHL) agency and that agency's customers.
 
 - **Customers never log in to CMO².** They only see their GHL sub-account.
 - **The owner (OWNER) and a partner (ADMIN) run everything.** CMO² lists the agency's
-  sub-accounts; each one the owner enables becomes a **Company** (a "customer").
+  sub-accounts; each one the owner enables becomes a **Company** (a "customer") of type `AGENCY`.
+  Someone with their own GHL account outside the agency is added with their API key and location id, as type
+  `INDIVIDUAL`. Both are on the one Customers page.
 - For each customer, the **Strange Loop** runs on its own daily, weekly or monthly schedule:
   1. **Innovation:** plan the cycle with AI, draft social posts.
   2. **Learning:** read the week's figures, measure earlier experiments.
@@ -34,7 +36,7 @@ It is not a self-serve SaaS: there is no public sign-up (`CMO2_SELF_REGISTRATION
 | Layer | Choice |
 |---|---|
 | Backend | Java 17, Spring Boot 3.3.5, Spring Security 6 (JWT), Spring Data JPA / Hibernate 6 |
-| Database | MySQL 8 with **Flyway** (`V1`–`V33`); tests run on **H2** |
+| Database | MySQL 8 with **Flyway** (`V1`–`V34`); tests run on **H2** |
 | Scheduling | **Quartz** (JDBC job store in MySQL, in-memory in tests); Spring `@Scheduled` for syncs and sweeps |
 | Real-time | Spring WebSocket / STOMP (loop progress) |
 | AI | Anthropic Java SDK 2.34 (Claude); OpenAI Chat Completions over `RestClient`; both behind `AiService` |
@@ -99,7 +101,7 @@ Frontend features mirror backend modules.
      git-ignored.
 4. **Webhooks are verified before they're trusted**: GHL with Ed25519 (`X-GHL-Signature`), Stripe
    with its signing secret. They are persisted raw to `webhook_events`.
-5. **Schema changes only through Flyway.** The next migration is **`V34__…sql`**. Hibernate runs
+5. **Schema changes only through Flyway.** The next migration is **`V35__…sql`**. Hibernate runs
    with `ddl-auto=validate`, and tests build the schema from entities, so entity mappings must match
    the SQL exactly:
    - use `@Column(columnDefinition = "LONGTEXT")`, never `@Lob`
@@ -180,7 +182,7 @@ There is **no Maven wrapper**: use `mvn`.
 ```bash
 # Backend
 cd cmo2-backend
-mvn test                 # ~136 tests, H2 + in-memory Quartz, no MySQL or keys needed
+mvn test                 # ~317 tests, H2 + in-memory Quartz, no MySQL or keys needed
 mvn spring-boot:run      # needs MySQL and application.properties (see below)
 
 # Frontend

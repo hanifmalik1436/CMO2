@@ -140,6 +140,7 @@ public class GoHighLevelConnector implements PlatformConnector {
     }
 
     /** True when these credentials reach a real sub-account (never for demo keys). */
+    @Override
     public boolean isLive(PlatformCredentials creds) {
         return creds != null && !isDemo(creds);
     }

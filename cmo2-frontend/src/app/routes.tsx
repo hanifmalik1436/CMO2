@@ -38,7 +38,7 @@ export const router = createBrowserRouter([
           { path: '/dashboard', element: <DashboardPage /> },
           { path: '/customers', element: <CustomersPage /> },
           { path: '/customers/:companyId', element: <CustomerDetailPage /> },
-          { path: '/settings/ghl/callback', element: <GhlCallbackPage /> },
+          { path: '/settings/cmo2/callback', element: <GhlCallbackPage /> },
           { path: '/companies', element: <CompaniesPage /> },
           { path: '/strange-loop', element: <StrangeLoopPage /> },
           { path: '/integrations', element: <IntegrationsPage /> },

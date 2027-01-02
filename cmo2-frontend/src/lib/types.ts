@@ -28,6 +28,9 @@ export interface TenantInfo {
 
 export type CompanyStatus = 'ACTIVE' | 'ARCHIVED'
 
+/** AGENCY: a sub-account of the owner's agency. INDIVIDUAL: the customer's own GHL account. */
+export type CustomerType = 'AGENCY' | 'INDIVIDUAL'
+
 export interface Company {
   id: number
   name: string
@@ -36,6 +39,7 @@ export interface Company {
   website: string | null
   timezone: string | null
   ghlLocationId: string | null
+  customerType: CustomerType
   status: CompanyStatus
   onboardingStep: number
   createdAt: string
@@ -896,10 +900,33 @@ export interface GhlSubAccount {
   country: string | null
   enabled: boolean
   companyId: number | null
+  customerType: CustomerType | null
   connectionId: number | null
   health: ConnectionHealthLevel | null
   lastSyncAt: string | null
   lastError: string | null
+}
+
+/** A customer CMO² manages, from its own records (no GHL call). */
+export interface GhlCustomer {
+  companyId: number
+  name: string
+  customerType: CustomerType
+  locationId: string | null
+  website: string | null
+  connectionId: number | null
+  maskedKey: string | null
+  connectionStatus: string | null
+  health: ConnectionHealthLevel | null
+  lastSyncAt: string | null
+  lastError: string | null
+}
+
+export interface IndividualCustomerInput {
+  name: string
+  website?: string
+  locationId: string
+  apiKey: string
 }
 
 // ---- Workspace tools (Notion / Confluence / Linear / Slack) ----

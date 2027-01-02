@@ -5,6 +5,7 @@ import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
 import RequireRole from '../../app/guards/RequireRole'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
+import { CustomerOptions } from '../customers/CustomerPicker'
 import { typeLabel, typeOrder } from './assetTypes'
 import {
   approveAsset, assetBody, editAssetContent, listApprovals, listSocialAccounts, publishAsset, rejectAsset,
@@ -106,7 +107,7 @@ export default function ApprovalsPage() {
             onChange={(e) => setParam('companyId', e.target.value || undefined)}
           >
             <option value="">All customers</option>
-            {(companies.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <CustomerOptions companies={companies.data ?? []} />
           </select>
           <select
             aria-label="Asset type"

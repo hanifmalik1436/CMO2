@@ -5,6 +5,7 @@ import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
 import RequireRole from '../../app/guards/RequireRole'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
+import { CustomerOptions, WorkingOn, useCustomerChoice } from '../customers/CustomerPicker'
 import { getCustomerProfile } from '../customers/customersApi'
 import { assetBody, currentUsage, generateAsset, listAssets, rejectAsset, translateAsset } from './assetsApi'
 import { GENERATOR_TYPES, typeLabel } from './assetTypes'
@@ -52,8 +53,8 @@ export default function AssetGeneratorPage() {
     }
     setParams(next, { replace: true })
   }
-  const companyParam = Number(params.get('companyId'))
-  const companyId = activeCompanies.some((c) => c.id === companyParam) ? companyParam : activeCompanies[0]?.id ?? null
+  const company = useCustomerChoice(activeCompanies, Number(params.get('companyId')) || null)
+  const companyId = company?.id ?? null
   const typeParam = params.get('type')
   const type: AssetTypeKey = typeParam && TYPE_KEYS.has(typeParam) ? (typeParam as AssetTypeKey) : 'EMAIL_SEQUENCE'
   const assetParam = params.get('asset') ? Number(params.get('asset')) : null
@@ -182,12 +183,12 @@ export default function AssetGeneratorPage() {
           <select className="input w-48" value={companyId ?? ''}
                   onChange={(e) => update({ companyId: e.target.value, asset: null, lang: null })}>
             {activeCompanies.length === 0 && <option value="">No companies</option>}
-            {activeCompanies.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
+            <CustomerOptions companies={activeCompanies} />
           </select>
         }
       />
+
+      <WorkingOn company={company} />
 
       {/* Token meter */}
       {usage && (

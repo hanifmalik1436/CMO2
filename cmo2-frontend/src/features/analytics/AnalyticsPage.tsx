@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   CartesianGrid,
@@ -12,6 +12,7 @@ import {
 import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
+import { CustomerOptions, WorkingOn, useCustomerChoice } from '../customers/CustomerPicker'
 import { kpiLabel, kpiValue } from '../integrations/kpiFormat'
 import { fetchForecast, fetchPortfolio, fetchTimeseries, runWhatIf } from './analyticsApi'
 import type {
@@ -35,12 +36,11 @@ export default function AnalyticsPage() {
   const { data: companies } = useQuery<Company[]>({ queryKey: ['companies'], queryFn: listCompanies })
   const activeCompanies = useMemo(() => (companies ?? []).filter((c) => c.status === 'ACTIVE'), [companies])
 
-  const [companyId, setCompanyId] = useState<number | null>(null)
+  const [chosen, setCompanyId] = useState<number | null>(null)
+  const company = useCustomerChoice(activeCompanies, chosen)
+  const companyId = company?.id ?? null
   const [metric, setMetric] = useState('leads')
   const [showForecast, setShowForecast] = useState(false)
-  useEffect(() => {
-    if (companyId === null && activeCompanies.length > 0) setCompanyId(activeCompanies[0].id)
-  }, [activeCompanies, companyId])
 
   const { data: portfolio } = useQuery<MetricAggregate[]>({
     queryKey: ['analytics', 'portfolio'],
@@ -83,12 +83,12 @@ export default function AnalyticsPage() {
         action={
           <select className="input w-48" value={companyId ?? ''} onChange={(e) => setCompanyId(Number(e.target.value))}>
             {activeCompanies.length === 0 && <option value="">No companies</option>}
-            {activeCompanies.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
+            <CustomerOptions companies={activeCompanies} />
           </select>
         }
       />
+
+      <WorkingOn company={company} />
 
       {/* Portfolio strip */}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

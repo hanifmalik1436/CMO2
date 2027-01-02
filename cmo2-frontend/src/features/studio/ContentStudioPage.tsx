@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { GlassCard } from '../../components/ui/GlassCard'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
+import { CustomerOptions, WorkingOn, useCustomerChoice } from '../customers/CustomerPicker'
 import { StudioStart } from './StudioStart'
 import { ContentLibrary } from './ContentLibrary'
 import { ContentGenerator } from './ContentGenerator'
@@ -21,8 +22,8 @@ export default function ContentStudioPage() {
   const [params, setParams] = useSearchParams()
   const companies = useQuery<Company[]>({ queryKey: ['companies'], queryFn: listCompanies })
   const active = (companies.data ?? []).filter((c) => c.status === 'ACTIVE')
-  const companyId = Number(params.get('companyId')) || active[0]?.id
-  const company = active.find((c) => c.id === companyId)
+  const company = useCustomerChoice(active, Number(params.get('companyId')) || null)
+  const companyId = company?.id
   const sourceId = Number(params.get('sourceId')) || null
   const requested = (params.get('view') as View | null) ?? 'studio'
   const view: View = requested === 'generator' && !sourceId ? 'library' : requested
@@ -47,12 +48,13 @@ export default function ContentStudioPage() {
             Customer
             <select className="input h-8 w-56 py-0 text-xs" value={companyId}
                     onChange={(e) => setParams({ view: view === 'generator' ? 'library' : view, companyId: e.target.value })}>
-              {active.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <CustomerOptions companies={active} />
             </select>
           </label>
         )}
       </div>
 
+      <WorkingOn company={company} />
       {companies.isLoading && <GlassCard><p className="text-sm text-gray-400">Loading customers…</p></GlassCard>}
       {companies.isError && <GlassCard><p className="text-sm text-red-300">{apiErrorMessage(companies.error, 'Could not load customers')}</p></GlassCard>}
       {companies.data && active.length === 0 && (
