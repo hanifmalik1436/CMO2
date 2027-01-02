@@ -60,7 +60,9 @@ public class GhlGateway {
             Map.entry("/calendars/", "2021-04-15"),
             Map.entry("/voice-ai/", "v3"),
             Map.entry("/phone-system/", "v3"),
-            Map.entry("/forms/", "v3"));
+            Map.entry("/forms/", "v3"),
+            Map.entry("/conversation-ai/", "v3"),
+            Map.entry("/knowledge-bases/", "v3"));
 
     private final RestClient client;
     private final Sleeper sleeper;

@@ -14,4 +14,7 @@ public interface StrategistSessionRepository extends JpaRepository<StrategistSes
     List<StrategistSession> findByCompanyIdAndStatus(Long companyId, SessionStatus status);
 
     Optional<StrategistSession> findFirstByCompanyIdAndStatusOrderByUpdatedAtDesc(Long companyId, SessionStatus status);
+
+    /** For background callers (Strange Loop Stage 1), which can't rely on the tenant filter. */
+    List<StrategistSession> findByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId, SessionStatus status);
 }

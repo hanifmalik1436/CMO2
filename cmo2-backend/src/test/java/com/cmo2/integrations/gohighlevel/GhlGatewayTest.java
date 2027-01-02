@@ -142,6 +142,9 @@ class GhlGatewayTest {
     void voiceAiCallsUseV3AndAPatchIsNeverRetried() {
         assertThat(GhlGateway.versionFor("/voice-ai/agents")).isEqualTo("v3");
         assertThat(GhlGateway.versionFor("/phone-system/numbers/location/loc1")).isEqualTo("v3");
+        assertThat(GhlGateway.versionFor("/conversation-ai/agents/search")).isEqualTo("v3");
+        assertThat(GhlGateway.versionFor("/knowledge-bases/faqs")).isEqualTo("v3");
+        assertThat(GhlGateway.versionFor("/conversations/messages")).isEqualTo("2021-04-15");
         server.expect(requestTo(startsWith(BASE + "/voice-ai/agents/a1")))
                 .andExpect(method(HttpMethod.PATCH))
                 .andExpect(queryParam("locationId", "loc1"))

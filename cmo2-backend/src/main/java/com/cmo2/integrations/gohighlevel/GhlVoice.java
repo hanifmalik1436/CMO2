@@ -87,6 +87,15 @@ public class GhlVoice {
 
     /** Numbers that can take calls (all of them when GHL doesn't say). The id is the number itself. */
     public List<Option> numbers(Long companyId) {
+        return numbers(companyId, "voice");
+    }
+
+    /** The sub-account's numbers that can send texts (GHL's {@code capabilities.sms}); used to warn before an SMS push. */
+    public List<Option> smsNumbers(Long companyId) {
+        return numbers(companyId, "sms");
+    }
+
+    private List<Option> numbers(Long companyId, String capability) {
         JsonNode body = executor.execute(companyId, new ListPhoneNumbers(), Actor.HUMAN, null);
         JsonNode list = body == null ? null : body.path("data").path("numbers");
         if (list == null || !list.isArray()) list = body == null ? null : body.path("numbers");
@@ -94,8 +103,8 @@ public class GhlVoice {
         if (list != null && list.isArray()) {
             for (JsonNode n : list) {
                 String number = n.path("phoneNumber").asText("");
-                JsonNode voice = n.path("capabilities").path("voice");
-                if (number.isBlank() || (voice.isBoolean() && !voice.asBoolean())) continue;
+                JsonNode can = n.path("capabilities").path(capability);
+                if (number.isBlank() || (can.isBoolean() && !can.asBoolean())) continue;
                 String name = n.path("friendlyName").asText("");
                 out.add(new Option(number, name.isBlank() || name.equals(number) ? number : number + " (" + name.strip() + ")"));
             }

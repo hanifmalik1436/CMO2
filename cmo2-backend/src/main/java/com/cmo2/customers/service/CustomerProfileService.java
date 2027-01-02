@@ -100,6 +100,64 @@ public class CustomerProfileService {
         return toResponse(company, p);
     }
 
+    /** What Avatar OS reads from the profile: the saved avatar, the core offer and the chosen positioning and brand story. */
+    public record AvatarOsProfile(String avatar, String offerDetails, String positioning, String brandStory, boolean offerSkipped) {
+        public AvatarOsProfile(String avatar, String offerDetails, String positioning, String brandStory) {
+            this(avatar, offerDetails, positioning, brandStory, false);
+        }
+    }
+
+    /** Internal (Avatar OS, also on background threads): the caller names the tenant. All null if there's no profile. */
+    @Transactional(readOnly = true)
+    public AvatarOsProfile avatarOsProfile(Long tenantId, Long companyId) {
+        return profiles.findByTenantIdAndCompanyId(tenantId, companyId)
+                .map(p -> new AvatarOsProfile(p.getAvatar(), p.getOfferDetails(), p.getPositioning(), p.getBrandStory(),
+                        p.isOfferSkipped() && (p.getOfferDetails() == null || p.getOfferDetails().isBlank())))
+                .orElse(new AvatarOsProfile(null, null, null, null));
+    }
+
+    /** Stage 1 (Avatar OS): the customer's core offer in full, which every AI call gets. Blank clears it. */
+    @Transactional
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public void saveOfferDetails(Long companyId, String text) {
+        Company company = owned(companyId);
+        CustomerProfile p = findOrNew(company.getTenantId(), companyId);
+        p.setOfferDetails(blankToNull(text));
+        if (p.getOfferDetails() != null) p.setOfferSkipped(false);
+        profiles.save(p);
+        audit.record("CUSTOMER_OFFER_UPDATED", "Company", String.valueOf(companyId), company.getName());
+    }
+
+    /**
+     * Stage 1 (Avatar OS): the owner skips the core offer for now (or takes the skip back). Nothing else changes: AI
+     * calls simply have no offer until one is saved, which also clears the skip.
+     */
+    @Transactional
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public void skipOffer(Long companyId, boolean skipped) {
+        Company company = owned(companyId);
+        CustomerProfile p = findOrNew(company.getTenantId(), companyId);
+        p.setOfferSkipped(skipped);
+        profiles.save(p);
+        audit.record(skipped ? "CUSTOMER_OFFER_SKIPPED" : "CUSTOMER_OFFER_UNSKIPPED", "Company", String.valueOf(companyId), company.getName());
+    }
+
+    /**
+     * Stage 1 (Avatar OS): the positioning or brand story chosen with "Use for this customer"; every
+     * AI call for the customer gets it. Null leaves that part as it is; blank clears it.
+     */
+    @Transactional
+    @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
+    public void saveMessaging(Long companyId, String positioning, String brandStory) {
+        Company company = owned(companyId);
+        CustomerProfile p = findOrNew(company.getTenantId(), companyId);
+        if (positioning != null) p.setPositioning(blankToNull(positioning));
+        if (brandStory != null) p.setBrandStory(blankToNull(brandStory));
+        profiles.save(p);
+        audit.record("CUSTOMER_MESSAGING_UPDATED", "Company", String.valueOf(companyId),
+                (positioning != null ? "positioning" : "brand story") + " for " + company.getName());
+    }
+
     /**
      * Stage 1 (Innovation): the customer's logo, uploaded to their GHL media and reused in landing
      * pages, emails and blog posts. PNG, JPEG or WebP of at most 2 MB, checked by content.

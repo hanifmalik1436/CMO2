@@ -42,6 +42,37 @@ final class StubAvatarWriter {
                     - **Straight answers** in plain English.
                     - **Peace of mind** once it's done.
                     """.formatted(quote).strip();
+            case "METHOD", "METHOD2", "SURVIVAL", "TOPICS", "PROBLEMS", "QUESTIONS", "SLANG", "NEEDS", "PHRASES" -> tool(step, quote);
+            case "FINAL" -> """
+                    ### Customer avatar
+                    **Careful Chris** (demo)
+
+                    ### Core desire
+                    **Wealth:** spend money once, on someone who gets it right.
+
+                    ### Demographic information
+                    - **Age range:** 35 to 55 (estimate)
+                    - **Location:** Suburbs, owns their home (estimate)
+
+                    ### Motivation
+                    - **Current state:** Has been let down before and compares everything.
+                    - **Desired outcome:** A fixed price, a fixed date and someone who answers.
+
+                    ### Pains and frustrations in their words
+                    - "%s"
+
+                    ### How they choose
+                    - **Preferred method:**
+                      - Asks friends and neighbours for a name
+                      - Reads reviews before calling
+                        - Trusts the ones that mention dates and prices
+                    - **Deal breakers:**
+                      - No reply within a day
+
+                    ### How they talk
+                    - "just want it done right"
+                    - Will anyone call me back?
+                    """.formatted(quote).strip();
             default -> """
                     ### 7:00 am
                     Checks messages over coffee. Still no reply to yesterday's enquiry.
@@ -88,6 +119,10 @@ final class StubAvatarWriter {
                     ### Top desires
                     - **Straight answers** in plain English (%s)
                     """.formatted(all, all, all).strip();
+            case "METHOD", "METHOD2", "SURVIVAL", "TOPICS", "PROBLEMS", "QUESTIONS", "SLANG", "NEEDS", "PHRASES" -> """
+                    ### Shared by the sources
+                    - "just want it done right" (%s)
+                    """.formatted(all).strip();
             default -> """
                     ### 12:30 pm
                     Reads reviews at lunch and saves two companies (%s).
@@ -98,9 +133,30 @@ final class StubAvatarWriter {
         };
     }
 
+    /** A demo market tool: one heading named after the step and two bullets, one of them a real quote. */
+    private static String tool(String step, String quote) {
+        String heading = switch (step) {
+            case "METHOD" -> "Which they choose first";
+            case "METHOD2" -> "How they like to be contacted";
+            case "SURVIVAL" -> "Survival";
+            case "TOPICS" -> "Choosing a provider";
+            case "PROBLEMS" -> "External";
+            case "QUESTIONS" -> "While choosing";
+            case "SLANG" -> "Everyday expressions";
+            case "NEEDS" -> "Needs";
+            default -> "The problem";
+        };
+        return """
+                ### %s
+                - "%s"
+                - Straight answers and a fixed date (demo)
+                """.formatted(heading, quote).strip();
+    }
+
     /** The first line of the reviews, shortened: a real quote, even in the demo. */
     private static String firstReview(String userPrompt) {
-        String line = userPrompt.lines().skip(1).map(String::strip).filter(l -> !l.isEmpty()).findFirst().orElse("No reviews");
+        String line = userPrompt.lines().skip(1).map(String::strip)
+                .filter(l -> !l.isEmpty() && !l.startsWith("Reviews of ")).findFirst().orElse("No reviews");
         return line.length() <= 140 ? line : line.substring(0, 140);
     }
 }

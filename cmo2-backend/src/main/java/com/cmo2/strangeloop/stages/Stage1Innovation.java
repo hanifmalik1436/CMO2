@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * Stage 1 — Innovation. Plans the customer's cycle with the strategy model (structured output) from
@@ -50,12 +49,14 @@ public class Stage1Innovation implements LoopStage {
     private final ExperimentService experiments;
     private final int draftsPerCycle;
     private final int maxPendingDrafts;
+    private final int strategyMaxChars;
 
     public Stage1Innovation(StrategistDeliverableProvider strategistDeliverables, AiService ai, PromptRegistry prompts,
                             CustomerIdentityService identity, GenerationService generation, AssetActivityService assets,
                             ExperimentService experiments,
                             @Value("${cmo2.loop.drafts-per-cycle:1}") int draftsPerCycle,
-                            @Value("${cmo2.loop.max-pending-drafts:3}") int maxPendingDrafts) {
+                            @Value("${cmo2.loop.max-pending-drafts:3}") int maxPendingDrafts,
+                            @Value("${cmo2.loop.strategy-max-chars:60000}") int strategyMaxChars) {
         this.strategistDeliverables = strategistDeliverables;
         this.ai = ai;
         this.prompts = prompts;
@@ -65,6 +66,7 @@ public class Stage1Innovation implements LoopStage {
         this.experiments = experiments;
         this.draftsPerCycle = Math.max(0, draftsPerCycle);
         this.maxPendingDrafts = Math.max(0, maxPendingDrafts);
+        this.strategyMaxChars = Math.max(0, strategyMaxChars);
     }
 
     @Override
@@ -77,8 +79,9 @@ public class Stage1Innovation implements LoopStage {
         Long tenantId = TenantContext.requireTenantId();
         Long companyId = context.companyId();
         CycleMemoryService.Memory memory = context.get("memory") instanceof CycleMemoryService.Memory m ? m : null;
-        Optional<String> approved = strategistDeliverables.latestApprovedDeliverables(companyId)
-                .filter(s -> s != null && !s.isBlank());
+        // Every approved strategist deliverable, in full within the cap (oldest shrink to summaries first).
+        ApprovedStrategyText.Built approved = ApprovedStrategyText.build(
+                strategistDeliverables.approved(tenantId, companyId), strategyMaxChars);
         long waiting = assets.awaitingReviewCount(tenantId, companyId);
 
         Map<String, Object> strategy = new LinkedHashMap<>();
@@ -88,7 +91,7 @@ public class Stage1Innovation implements LoopStage {
                     identity.figuresBlock(tenantId, companyId),
                     memory == null ? null : memory.compressedContext(),
                     memory == null ? List.of() : memory.operatorNotes().stream().map(Note::text).toList(),
-                    approved.map(s -> truncate(s, 2000)).orElse(null),
+                    approved.text().isBlank() ? null : approved.text(),
                     waiting, experiments.recentResults(tenantId, companyId, 5)), PromptRegistry.CYCLE_PLAN_SCHEMA);
             strategy.put("objective", plan.path("objective").asText());
             strategy.put("rationale", plan.path("rationale").asText());
@@ -107,10 +110,10 @@ public class Stage1Innovation implements LoopStage {
             strategy.put("aiSkipped", e.getMessage());
             strategy.put("source", "fixed:innovation");
         }
-        approved.ifPresent(s -> {
-            strategy.put("strategistInput", truncate(s, 2000));
+        if (!approved.used().isEmpty()) {
+            strategy.put("strategistInput", approved.used());
             strategy.put("basedOn", "strategist:approved");
-        });
+        }
 
         // What this cycle carried over from the last one (Boot).
         if (memory != null) {
@@ -148,9 +151,5 @@ public class Stage1Innovation implements LoopStage {
                     : waiting + " drafts are already waiting for approval");
         }
         return out;
-    }
-
-    private String truncate(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 }

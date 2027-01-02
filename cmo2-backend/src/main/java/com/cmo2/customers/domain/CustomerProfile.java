@@ -3,6 +3,8 @@ package com.cmo2.customers.domain;
 import com.cmo2.shared.tenancy.BaseTenantEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
@@ -26,6 +28,14 @@ public class CustomerProfile extends BaseTenantEntity {
     @Column(length = 1000)
     private String offer;
 
+    /** The core offer in full (Avatar OS): what, who for, price, what's included, guarantee, proof. */
+    @Column(name = "offer_details", columnDefinition = "LONGTEXT")
+    private String offerDetails;
+
+    /** The owner skipped the core offer for now; saving an offer clears it. */
+    @Column(name = "offer_skipped", nullable = false)
+    private boolean offerSkipped;
+
     @Column(length = 1000)
     private String audience;
 
@@ -35,6 +45,14 @@ public class CustomerProfile extends BaseTenantEntity {
 
     @Column(name = "avatar_updated_at")
     private Instant avatarUpdatedAt;
+
+    /** The positioning the owner chose in Avatar OS; every AI call for the customer gets it. */
+    @Column(columnDefinition = "LONGTEXT")
+    private String positioning;
+
+    /** The brand story the owner chose in Avatar OS; every AI call for the customer gets it. */
+    @Column(name = "brand_story", columnDefinition = "LONGTEXT")
+    private String brandStory;
 
     @Column(name = "banned_topics", length = 1000)
     private String bannedTopics;
@@ -74,4 +92,22 @@ public class CustomerProfile extends BaseTenantEntity {
     /** Whether approved drafts for this customer get a Spanish copy (written when the English draft is approved). */
     @Column(name = "spanish_copies", nullable = false)
     private boolean spanishCopies = true;
+
+    /** The lead capture link SMS campaigns use: a GHL form, a ManyChat link, or none. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "capture_mode", nullable = false, length = 16)
+    private CaptureMode captureMode = CaptureMode.NONE;
+
+    @Column(name = "capture_form_id", length = 64)
+    private String captureFormId;
+
+    @Column(name = "capture_form_name", length = 255)
+    private String captureFormName;
+
+    /** A pasted form link, e.g. on a white-label domain; used instead of the form id. */
+    @Column(name = "capture_form_url", length = 512)
+    private String captureFormUrl;
+
+    @Column(name = "capture_manychat_url", length = 512)
+    private String captureManychatUrl;
 }

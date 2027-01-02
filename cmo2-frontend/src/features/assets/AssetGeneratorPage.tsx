@@ -7,26 +7,15 @@ import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
 import { getCustomerProfile } from '../customers/customersApi'
 import { assetBody, currentUsage, generateAsset, listAssets, rejectAsset, translateAsset } from './assetsApi'
+import { GENERATOR_TYPES, typeLabel } from './assetTypes'
 import type { AiUsage, Asset, AssetTypeKey, Company, CustomerProfile } from '../../lib/types'
 import {
   type DraftGroup, type LibraryFilter, LIBRARY_FILTERS, STATUS_LABEL, filterOf, groupDrafts, needsSpanish, shortDate,
   spanishComesOnApproval,
 } from './draftGroups'
 
-const TYPES: { key: AssetTypeKey; label: string }[] = [
-  { key: 'EMAIL', label: 'Email' },
-  { key: 'EMAIL_SEQUENCE', label: 'Email Sequence' },
-  { key: 'EBOOK', label: 'eBook' },
-  { key: 'BLOG_POST', label: 'Blog Post' },
-  { key: 'SOCIAL_MEDIA', label: 'Social Media' },
-  { key: 'LANDING_PAGE', label: 'Landing Page' },
-  { key: 'SMS_CAMPAIGN', label: 'SMS Campaign' },
-  { key: 'CHATBOT_SCRIPT', label: 'Chatbot Script' },
-  { key: 'VOICE_AGENT', label: 'Voice AI Agent' },
-  { key: 'WEBSITE', label: 'Website' },
-]
+const TYPES = GENERATOR_TYPES
 const TYPE_KEYS = new Set<string>(TYPES.map((t) => t.key))
-const typeLabel = (type: string) => TYPES.find((t) => t.key === type)?.label ?? type.replace(/_/g, ' ').toLowerCase()
 const DISCARD_REASON = 'Discarded from the Asset Generator'
 /** A waiting draft of the same type this recent counts as a likely duplicate. */
 const DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000

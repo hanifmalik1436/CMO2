@@ -272,6 +272,179 @@ export interface VoicePushInput {
   voiceId: string | null
 }
 
+/** GHL Conversation AI modes: off, suggestive (drafts replies for the team) or auto-pilot (replies itself). */
+export type ChatMode = 'off' | 'suggestive' | 'auto-pilot'
+
+export interface ChatFaq {
+  question: string
+  answer: string
+}
+
+/** What the chat agent panel needs: the customer's chat agents, calendars, workflows and users, and the agent as GHL will get it. */
+export interface ChatAgentOptions {
+  live: boolean
+  agents: VoiceOption[]
+  calendars: VoiceOption[]
+  workflows: VoiceOption[]
+  users: VoiceOption[]
+  /** Lists GHL refused (usually a missing scope). */
+  listProblems: string[]
+  botName: string | null
+  greeting: string | null
+  faqs: ChatFaq[]
+  /** The full prompt: the customer's facts, the approved script, the fixed rules (FAQ in the knowledge base). */
+  prompt: string | null
+  handoffWhen: string | null
+  stopWhen: string | null
+  language: string
+  /** Every channel GHL accepts, e.g. WebChat, Live_Chat, FB, IG, SMS, WhatsApp, Email. */
+  channels: string[]
+  problem: string | null
+  latest: AssetDeployment | null
+}
+
+/** A chat agent push's choices, as stored on the deployment. */
+export interface ChatAgentSettings {
+  agentId?: string
+  agentName?: string
+  mode?: ChatMode
+  channels?: string[]
+  waitSeconds?: number
+  autoPilotMaxMessages?: number
+  pushFaqs?: boolean
+  knowledgeBaseId?: string
+  faqCount?: number
+  booking?: { calendarId: string; onlySendLink: boolean }
+  handover?: boolean
+  handoverUserId?: string
+  handoverTags?: string[]
+  stopBot?: boolean
+  workflowIds?: string[]
+  actions?: Partial<Record<'BOOKING' | 'HANDOVER' | 'STOP' | 'WORKFLOW', string>>
+}
+
+export interface ChatPushInput {
+  agentId: string | null
+  agentName: string
+  mode: ChatMode
+  channels: string[]
+  waitSeconds: number
+  autoPilotMaxMessages: number
+  confirmLive: boolean
+  pushFaqs: boolean
+  booking: { calendarId: string; onlySendLink: boolean } | null
+  handover: boolean
+  handoverUserId: string | null
+  handoverTags: string[]
+  stopBot: boolean
+  workflowIds: string[]
+  confirmRetry: boolean
+}
+
+/** One approved text of an SMS campaign: as written, as GHL gets it, and how it's billed. */
+export interface SmsText {
+  index: number
+  day: number | null
+  text: string
+  ghlText: string
+  /** Characters, counting {{first_name}} as a 9-letter name. */
+  length: number
+  segments: number
+  /** GSM-7 (160 per part) rather than Unicode (70 per part). */
+  plain: boolean
+}
+
+/** The campaign CMO² last pushed into these GHL slots. */
+export interface SmsSlotHolder {
+  assetId: number
+  campaign: string
+  pushedAt: string
+  dripDays: number
+  texts: number
+  thisDraft: boolean
+  /** Contacts who joined since then may still be mid-drip. */
+  active: boolean
+}
+
+export interface SmsManyChat {
+  connected: boolean
+  pageName: string | null
+  keyLast4: string | null
+  lastPushAssetId: number | null
+  lastPushAt: string | null
+  fields: string[]
+  recipe: string[]
+}
+
+export interface SmsOptions {
+  live: boolean
+  campaign: string
+  language: 'en' | 'es'
+  dripDays: number
+  texts: SmsText[]
+  problem: string | null
+  warnings: string[]
+  smsNumbers: string[]
+  problems: string[]
+  slotPrefix: string
+  startTag: string
+  holder: SmsSlotHolder | null
+  recipe: string[]
+  manyChat: SmsManyChat
+  lastPush: AssetDeployment | null
+  /** The customer's lead capture link with this campaign's tracking values; null when none is set. */
+  captureLink: string | null
+  captureMode: CaptureMode
+  /** Whether a text asks people to tap the link. */
+  usesLink: boolean
+}
+
+export type CaptureMode = 'NONE' | 'GHL_FORM' | 'MANYCHAT'
+
+/** A customer's lead capture link: a hosted GHL form, a ManyChat link, or none. */
+export interface LeadCapture {
+  mode: CaptureMode
+  formId: string | null
+  formName: string | null
+  formUrl: string | null
+  manyChatUrl: string | null
+  exampleLink: string | null
+  live: boolean
+  forms: { id: string; name: string }[]
+  formsProblem: string | null
+  manyChatConnected: boolean
+  ghlRecipe: string[]
+  manyChatRecipe: string[]
+}
+
+export interface LeadCaptureInput {
+  mode: CaptureMode
+  formId: string | null
+  formUrl: string | null
+  manyChatUrl: string | null
+}
+
+export interface SmsPushResult {
+  deployment: AssetDeployment
+  notes: string[]
+}
+
+export interface SmsManyChatPushResult {
+  pageName: string | null
+  fields: string[]
+  recipe: string[]
+  notes: string[]
+}
+
+/** A customer's ManyChat account; the key is only ever shown as its last 4 characters. */
+export interface ManyChatStatus {
+  connected: boolean
+  pageName: string | null
+  keyLast4: string | null
+  lastPushAssetId: number | null
+  lastPushAt: string | null
+}
+
 /** One page of a website: its GHL path, its file in the ZIP, and whether it's been pasted into GHL. */
 export interface WebsitePageInfo {
   index: number
@@ -373,8 +546,18 @@ export interface StrategistSession {
   agentCode: string
   agentName: string
   status: 'ACTIVE' | 'COMPLETED' | 'APPROVED' | 'ARCHIVED'
+  /** {"summary", "deliverables": [{"title", "body"}]}, or free text from sessions before the structured format. */
   deliverablesJson: string | null
   createdAt: string
+  updatedAt: string | null
+  messageCount: number
+  deliverableCount: number
+}
+
+/** A session's deliverables as stored by the backend (StrategistDeliverables). */
+export interface StrategistDeliverables {
+  summary: string
+  deliverables: { title: string; body: string }[]
 }
 
 export interface StrategistMessage {
@@ -397,6 +580,8 @@ export interface ReviewGate {
   approvedBy: number | null
   approvedAt: string | null
   notes: string | null
+  /** This phase's sessions with deliverables not approved yet: approving again releases them. */
+  waiting: number
 }
 
 // ---- Strange Loop (Phase 2) ----
@@ -793,7 +978,38 @@ export interface CustomerProfile {
   spanishCopies: boolean
 }
 
-export type AvatarStep = 'AVATAR' | 'MARKET' | 'PAINS' | 'DAY'
+export type AvatarStep = 'AVATAR' | 'MARKET' | 'PAINS' | 'DAY' | 'METHOD' | 'METHOD2' | 'SURVIVAL' | 'TOPICS'
+  | 'PROBLEMS' | 'QUESTIONS' | 'SLANG' | 'NEEDS' | 'PHRASES' | 'FINAL'
+
+/** A competitor an avatar attempt was started from; the page text itself stays on the server. */
+export interface AvatarCompetitor {
+  name: string
+  link: string | null
+  reviewChars: number
+  pageRead: boolean
+  note: string | null
+  /** A page of their reviews (Trustpilot, Yelp…), read in the background. */
+  reviewsLink: string | null
+  linkedReviewChars: number
+  reviewsNote: string | null
+}
+
+/** Fields read from the final avatar, for its summary card. Empty strings where the avatar doesn't say. */
+export interface AvatarFields {
+  name: string
+  coreDesire: 'Health' | 'Wealth' | 'Relationships' | string
+  niches: string[]
+  ageRange: string
+  gender: string
+  location: string
+  income: string
+  companyRevenue: string
+  nicheSize: string
+  personalityTypes: string[]
+  oneLiner: string
+}
+
+export interface AvatarCompetitorInput { name: string; link?: string; reviews?: string; reviewsLink?: string }
 
 export interface AvatarRunSummary {
   id: number
@@ -806,6 +1022,14 @@ export interface AvatarRunSummary {
   createdAt: string
   /** How many attempts a master avatar combines; 0 for one made from reviews. */
   sourceCount: number
+  /** Kept among the saved avatars, which Avatar OS steps can build on. */
+  saved: boolean
+  /** The saved avatar in the profile. */
+  primary: boolean
+  /** The avatar's name, once its fields are read. */
+  name: string | null
+  /** A step was edited after the final avatar was written. */
+  finalStale: boolean
 }
 
 export interface AvatarRunDetail {
@@ -820,6 +1044,11 @@ export interface AvatarRunDetail {
   profileText: string
   /** A master avatar's sources, as they were when combined. */
   sources: { id: number; title: string }[]
+  /** The competitors it was started from; empty for older attempts and master avatars. */
+  competitors: AvatarCompetitor[]
+  fields: AvatarFields | null
+  /** Its page in Notion, once sent. */
+  notionUrl: string | null
 }
 
 export interface CustomerProfileInput {
@@ -1059,4 +1288,102 @@ export interface ContentBatchInput {
   draftsPerFormat: number
   translate: boolean
   smartSchedule: boolean
+}
+
+// ---- Avatar OS (the steps after the customer avatar) ----
+
+export type AvatarOsStepKey =
+  | 'BRAND_STORY' | 'POSITIONING' | 'LEAD_MAGNET_IDEAS' | 'LEAD_MAGNET' | 'STORY_MINER' | 'STORY_TIME' | 'REFERRAL_PARTNERS'
+
+export interface AvatarOsWorkSummary {
+  id: number
+  step: AvatarOsStepKey
+  title: string
+  status: 'RUNNING' | 'READY' | 'FAILED'
+  /** The owner chose this run for its step; later steps read it. */
+  inUse: boolean
+  /** For brand story and positioning: the customer's profile holds exactly this run's text. */
+  live: boolean
+  hasOutput: boolean
+  messageCount: number
+  note: string | null
+  createdAt: string
+  /** The saved avatar it was built on, when not the primary one. */
+  avatarRunId: number | null
+}
+
+export interface AvatarOsItem {
+  title: string
+  [field: string]: string | number | undefined
+}
+
+export interface AvatarOsOutput {
+  summary: string
+  sections: { title: string; body: string }[]
+  items: AvatarOsItem[]
+}
+
+export interface AvatarOsPage { url: string; title: string | null; text: string; note: string | null }
+
+export interface AvatarOsGiven {
+  notes: string | null
+  idea: string | null
+  source: string | null
+  pages: AvatarOsPage[]
+  item: AvatarOsItem | null
+  fromWorkId: number | null
+}
+
+export interface AvatarOsMessage { id: number; role: 'USER' | 'ASSISTANT'; content: string; createdAt: string }
+
+export interface AvatarOsWorkDetail {
+  work: AvatarOsWorkSummary
+  companyId: number
+  given: AvatarOsGiven
+  output: AvatarOsOutput
+  messages: AvatarOsMessage[]
+}
+
+export interface AvatarOsStepOverview {
+  step: AvatarOsStepKey
+  label: string
+  reads: AvatarOsStepKey[]
+  chat: boolean
+  works: AvatarOsWorkSummary[]
+  /** Earlier steps it reads that have no finished result yet. */
+  waitingFor: AvatarOsStepKey[]
+}
+
+/** The avatar attempt the steps build on: the one saved to the profile, else the newest finished one. */
+export interface AvatarOsAvatarSource { runId: number; title: string; saved: boolean; marketLanguage: boolean; competitors: string[] }
+
+/** A saved avatar a step can build on. */
+export interface AvatarOsSavedAvatar { runId: number; title: string; name: string | null; primary: boolean; marketLanguage: boolean; competitors: string[] }
+
+export interface AvatarOsOverview {
+  companyId: number
+  avatarSaved: boolean
+  offerDetails: string | null
+  /** The owner skipped the core offer for now; never true once an offer is saved. */
+  offerSkipped: boolean
+  positioning: string | null
+  brandStory: string | null
+  steps: AvatarOsStepOverview[]
+  avatar: AvatarOsAvatarSource | null
+  /** The customer's website, which the core offer can be drafted from. */
+  website: string | null
+  /** The saved avatars, newest first; one is primary. */
+  savedAvatars: AvatarOsSavedAvatar[]
+}
+
+export interface AvatarOsStartInput {
+  title?: string
+  notes?: string
+  idea?: string
+  source?: string
+  links?: string[]
+  fromWorkId?: number
+  itemIndex?: number
+  /** A saved avatar to build on instead of the primary one. */
+  avatarRunId?: number
 }

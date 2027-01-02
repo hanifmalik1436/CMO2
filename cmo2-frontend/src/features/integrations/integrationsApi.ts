@@ -2,6 +2,9 @@ import { api } from '../../lib/api'
 import type {
   ConnectInput,
   LatestKpi,
+  LeadCapture,
+  LeadCaptureInput,
+  ManyChatStatus,
   PlatformConnection,
   PlatformInfo,
   SyncJob,
@@ -38,4 +41,26 @@ export async function listSyncJobs(connectionId: number): Promise<SyncJob[]> {
 
 export async function latestKpis(companyId: number): Promise<LatestKpi[]> {
   return (await api.get<LatestKpi[]>(`/api/companies/${companyId}/kpis/latest`)).data
+}
+
+// The customer's own ManyChat account (ManyChatController); the key is never sent back.
+export async function getManyChat(companyId: number): Promise<ManyChatStatus> {
+  return (await api.get<ManyChatStatus>(`/api/companies/${companyId}/manychat`)).data
+}
+
+export async function connectManyChat(companyId: number, apiKey: string): Promise<ManyChatStatus> {
+  return (await api.put<ManyChatStatus>(`/api/companies/${companyId}/manychat`, { apiKey })).data
+}
+
+export async function disconnectManyChat(companyId: number): Promise<void> {
+  await api.delete(`/api/companies/${companyId}/manychat`)
+}
+
+// The customer's lead capture link (LeadCaptureController): a hosted GHL form or a ManyChat link.
+export async function getLeadCapture(companyId: number): Promise<LeadCapture> {
+  return (await api.get<LeadCapture>(`/api/companies/${companyId}/lead-capture`)).data
+}
+
+export async function saveLeadCapture(companyId: number, input: LeadCaptureInput): Promise<LeadCapture> {
+  return (await api.put<LeadCapture>(`/api/companies/${companyId}/lead-capture`, input)).data
 }

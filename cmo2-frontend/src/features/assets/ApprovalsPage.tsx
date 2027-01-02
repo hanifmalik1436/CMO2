@@ -5,6 +5,7 @@ import { GlassCard, PageHeader } from '../../components/ui/GlassCard'
 import RequireRole from '../../app/guards/RequireRole'
 import { apiErrorMessage } from '../../lib/api'
 import { listCompanies } from '../companies/companiesApi'
+import { typeLabel, typeOrder } from './assetTypes'
 import {
   approveAsset, assetBody, editAssetContent, listApprovals, listSocialAccounts, publishAsset, rejectAsset,
   splitEmailSequence, splitInto,
@@ -17,6 +18,8 @@ import LandingPanel from './LandingPanel'
 import BlogPanel from './BlogPanel'
 import VoiceAgentPanel from './VoiceAgentPanel'
 import WebsitePanel from './WebsitePanel'
+import ChatAgentPanel from './ChatAgentPanel'
+import SmsPanel from './SmsPanel'
 
 const TABS: { status: AssetStatus; label: string }[] = [
   { status: 'PENDING_APPROVAL', label: 'Waiting' },
@@ -31,6 +34,8 @@ export default function ApprovalsPage() {
   const status = (params.get('status') as AssetStatus | null) ?? 'PENDING_APPROVAL'
   // Opened from the Asset Generator: show just that draft (and its Spanish copy).
   const assetId = params.get('asset') ? Number(params.get('asset')) : null
+  // One kind of asset only (e.g. SMS_CAMPAIGN); kept in the URL so a reload keeps it.
+  const type = params.get('type')
   const setParam = (key: string, value?: string) => {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
@@ -57,8 +62,15 @@ export default function ApprovalsPage() {
   }, [translatingUntil])
   const translating = translatingUntil != null
 
-  const shown = (queue.data ?? []).filter((item) =>
+  const opened = (queue.data ?? []).filter((item) =>
     assetId == null || item.asset.id === assetId || item.asset.parentAssetId === assetId)
+  // A Spanish copy has its draft's type, so pairs stay together.
+  const shown = type ? opened.filter((item) => item.asset.type === type) : opened
+  const counts = new Map<string, number>()
+  for (const item of opened) counts.set(item.asset.type, (counts.get(item.asset.type) ?? 0) + 1)
+  if (type && !counts.has(type)) counts.set(type, 0)
+  const typeCounts = [...counts.entries()].sort((a, b) => typeOrder(a[0]) - typeOrder(b[0]))
+  const tabLabel = TABS.find((t) => t.status === status)?.label ?? status
 
   return (
     <div>
@@ -96,6 +108,16 @@ export default function ApprovalsPage() {
             <option value="">All customers</option>
             {(companies.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          <select
+            aria-label="Asset type"
+            className="input h-8 w-auto py-0 text-xs"
+            value={type ?? ''}
+            onChange={(e) => setParam('type', e.target.value || undefined)}
+            disabled={!queue.data}
+          >
+            <option value="">All types ({opened.length})</option>
+            {typeCounts.map(([t, n]) => <option key={t} value={t}>{typeLabel(t)} ({n})</option>)}
+          </select>
         </div>
 
         {queue.isLoading && <GlassCard><p className="text-sm text-gray-400">Loading drafts…</p></GlassCard>}
@@ -106,7 +128,7 @@ export default function ApprovalsPage() {
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand/30 bg-brand/10 px-3 py-2 text-sm text-gray-200">
             {shown.length > 0
               ? 'Showing the draft you opened from the Asset Generator.'
-              : `That draft isn't under ${TABS.find((t) => t.status === status)?.label ?? status} any more.`}
+              : `That draft isn't under ${tabLabel} any more.`}
             <button className="text-brand-glow underline" onClick={() => setParam('asset')}>Show all</button>
           </div>
         )}
@@ -116,11 +138,19 @@ export default function ApprovalsPage() {
             <button className="underline" onClick={() => setTranslatingUntil(null)}>Dismiss</button>
           </div>
         )}
-        {queue.data && queue.data.length === 0 && (
+        {queue.data && queue.data.length === 0 && !type && (
           <GlassCard>
             <p className="py-8 text-center text-sm text-gray-400">
               {status === 'PENDING_APPROVAL' ? 'Nothing waiting for approval.' : 'Nothing here.'}
             </p>
+          </GlassCard>
+        )}
+        {queue.data && type && shown.length === 0 && (
+          <GlassCard>
+            <div className="flex flex-wrap items-center justify-center gap-3 py-8 text-sm text-gray-400">
+              No {typeLabel(type)} drafts under {tabLabel}.
+              <button className="text-brand-glow underline" onClick={() => setParam('type')}>Show all types</button>
+            </div>
           </GlassCard>
         )}
         <div className="space-y-4">
@@ -232,6 +262,8 @@ function DraftCard({ item, onApproved }: { item: ApprovalItem; onApproved: (asse
       {blogPost(a) && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <BlogPanel item={item} onDone={refresh} />}
       {a.type === 'VOICE_AGENT' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <VoiceAgentPanel item={item} onDone={refresh} />}
       {a.type === 'WEBSITE' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <WebsitePanel item={item} onDone={refresh} />}
+      {a.type === 'CHATBOT_SCRIPT' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <ChatAgentPanel item={item} onDone={refresh} />}
+      {a.type === 'SMS_CAMPAIGN' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <SmsPanel item={item} onDone={refresh} />}
       {a.type === 'EBOOK' && (a.status === 'APPROVED' || a.status === 'DEPLOYED') && <EbookPanel item={item} copyText={assetBody(a)} />}
       {a.type === 'EMAIL_SEQUENCE' && (pending || a.status === 'APPROVED') && <SplitPanel item={item} onDone={refresh} />}
       {a.status === 'APPROVED' && !OWN_PANEL.has(a.type) && !blogPost(a) && (
@@ -253,7 +285,7 @@ function useFormat(key: string | null): StudioFormat | undefined {
 }
 
 /** Kinds with their own panel (emails, landing pages, eBooks, sequences), which shows their own history. */
-const OWN_PANEL = new Set(['EMAIL', 'LANDING_PAGE', 'EBOOK', 'EMAIL_SEQUENCE', 'VOICE_AGENT', 'WEBSITE'])
+const OWN_PANEL = new Set(['EMAIL', 'LANDING_PAGE', 'EBOOK', 'EMAIL_SEQUENCE', 'VOICE_AGENT', 'WEBSITE', 'CHATBOT_SCRIPT', 'SMS_CAMPAIGN'])
 
 /** Blog posts for the customer's website: Asset Generator posts and Content Studio website articles. */
 function blogPost(a: ApprovalItem['asset']) {

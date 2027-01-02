@@ -26,8 +26,11 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Turns what the owner brings into the Content Studio into plain text: uploaded text, PDF and Word
@@ -132,6 +135,113 @@ public class SourceIntake {
      * own server or its network.
      */
     public Extracted fromLink(String url, String title) {
+        return extract(fetch(url), title, null);
+    }
+
+    /** Words in a link's text or path that point to the pages saying most about a business and its customers. */
+    static final Pattern SITE_PAGES = Pattern.compile(
+            "(?i)\\b(about|about-us|our-story|services?|what-we-do|pricing|prices?|plans|reviews?|testimonials?)\\b");
+
+    /**
+     * The pages that say what a business sells and on what terms: about, services, pricing, FAQ, reviews, and the terms,
+     * privacy, legal, refund and guarantee pages.
+     */
+    public static final Pattern OFFER_PAGES = Pattern.compile("(?i)\\b(about|about-us|our-story|services?|what-we-do|"
+            + "how-it-works|pricing|prices?|plans|packages|offers?|faq|faqs|reviews?|testimonials?|terms|terms-of-service|"
+            + "terms-and-conditions|privacy|privacy-policy|legal|legal-notice|disclaimer|refunds?|guarantee|warranty)\\b");
+
+    /**
+     * Internal: reads a site's page and then up to {@code maxPages - 1} pages it links to on the same site whose link
+     * text or path mentions about, services, pricing, reviews or testimonials. Every page passes the same checks as
+     * {@link #fromLink}. A linked page that can't be read is skipped; the text is cut to {@code maxChars}.
+     */
+    public Extracted fromSite(String url, String title, int maxPages, int maxChars) {
+        return fromSite(url, title, maxPages, maxChars, SITE_PAGES);
+    }
+
+    /**
+     * Internal: as {@link #fromSite(String, String, int, int)}, following the same-site links whose text or path matches
+     * {@code pages}. The note lists the pages read and any that were skipped.
+     */
+    public Extracted fromSite(String url, String title, int maxPages, int maxChars, Pattern pages) {
+        Fetched first = fetch(url);
+        if (!isHtml(first.response())) return extract(first, title, null);
+        Document doc;
+        try {
+            doc = first.response().parse();
+        } catch (IOException e) {
+            throw ApiException.badRequest("Couldn't read that page: " + e.getMessage());
+        }
+        List<String> more = siteLinks(doc, first.uri(), Math.max(0, maxPages - 1), pages);
+        Extracted main = extract(first, title, doc);
+        StringBuilder text = new StringBuilder(main.text());
+        List<String> read = new java.util.ArrayList<>(List.of(pathOf(first.uri().toString())));
+        List<String> skipped = new java.util.ArrayList<>();
+        for (String link : more) {
+            if (text.length() >= maxChars) break;
+            try {
+                Extracted page = fromLink(link, null);
+                text.append("\n\n--- ").append(pathOf(link)).append(" ---\n").append(page.text());
+                read.add(pathOf(link));
+            } catch (ApiException | IllegalArgumentException e) {
+                // A page that can't be read is left out; the main page is enough.
+                skipped.add(pathOf(link));
+            }
+        }
+        String all = text.length() <= maxChars ? text.toString() : text.substring(0, maxChars);
+        String note = "Read " + String.join(", ", read) + (skipped.isEmpty() ? "" : "; couldn't read " + String.join(", ", skipped));
+        return new Extracted(main.title(), "LINK", all.strip(), main.originUrl(), null, note);
+    }
+
+    private static String pathOf(String link) {
+        try {
+            String p = URI.create(link).getPath();
+            return p == null || p.isEmpty() ? "/" : p;
+        } catch (IllegalArgumentException e) {
+            return link;
+        }
+    }
+
+    /** Same-site links worth reading, in page order, without the page itself and without repeats. */
+    static List<String> siteLinks(Document doc, URI base, int max) {
+        return siteLinks(doc, base, max, SITE_PAGES);
+    }
+
+    static List<String> siteLinks(Document doc, URI base, int max, Pattern pages) {
+        Set<String> seen = new LinkedHashSet<>();
+        String host = bareHost(base.getHost());
+        String basePath = base.getPath() == null || base.getPath().isEmpty() ? "/" : base.getPath();
+        for (Element a : doc.select("a[href]")) {
+            if (seen.size() >= max) break;
+            String href = a.absUrl("href");
+            if (href.isEmpty()) continue;
+            URI uri;
+            try {
+                uri = new URI(href);
+            } catch (Exception e) {
+                continue;
+            }
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+            if (!scheme.equals("http") && !scheme.equals("https")) continue;
+            if (uri.getHost() == null || !bareHost(uri.getHost()).equals(host)) continue;
+            String path = uri.getPath() == null || uri.getPath().isEmpty() ? "/" : uri.getPath();
+            if (path.equals(basePath) || path.equals("/")) continue;
+            if (!pages.matcher(path.replace('_', '-')).find() && !pages.matcher(a.text()).find()) continue;
+            String clean = scheme + "://" + uri.getRawAuthority() + uri.getRawPath();
+            seen.add(clean);
+        }
+        return List.copyOf(seen);
+    }
+
+    private static String bareHost(String host) {
+        String h = host.toLowerCase(Locale.ROOT);
+        return h.startsWith("www.") ? h.substring(4) : h;
+    }
+
+    private record Fetched(URI uri, Connection.Response response) {}
+
+    /** Opens the link, following at most {@value #MAX_REDIRECTS} redirects, each checked to be public. */
+    private Fetched fetch(String url) {
         URI current = parse(url);
         Connection.Response response = null;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -154,6 +264,11 @@ public class SourceIntake {
                 continue;
             }
             if (status >= 400) {
+                if (botCheck(response)) {
+                    throw ApiException.badRequest(current.getHost() + " blocks automated reading (a bot check such as Cloudflare's "
+                            + "\"Just a moment…\" page), so CMO² can't read it. Paste the page text instead, or ask whoever runs "
+                            + "the site to let CMO² read it.");
+                }
                 throw ApiException.badRequest("That page answered " + status + "; check the link or paste the text instead");
             }
             break;
@@ -161,6 +276,35 @@ public class SourceIntake {
         if (response == null || (response.statusCode() >= 300 && response.statusCode() < 400)) {
             throw ApiException.badRequest("That link redirects too many times");
         }
+        return new Fetched(current, response);
+    }
+
+    /** A bot check (Cloudflare and similar) that only lets browsers running JavaScript through. */
+    static boolean botCheck(Connection.Response response) {
+        if ("challenge".equalsIgnoreCase(response.header("cf-mitigated"))) return true;
+        int status = response.statusCode();
+        if (status != 403 && status != 429 && status != 503) return false;
+        String body;
+        try {
+            body = response.body();
+        } catch (Exception e) {
+            return false;
+        }
+        if (body == null) return false;
+        String b = body.length() > 20_000 ? body.substring(0, 20_000) : body;
+        return b.contains("Just a moment") || b.contains("Enable JavaScript and cookies") || b.contains("cf-chl")
+                || b.contains("challenge-platform") || b.contains("Attention Required!");
+    }
+
+    private static boolean isHtml(Connection.Response response) {
+        String type = response.contentType() == null ? "" : response.contentType().toLowerCase(Locale.ROOT);
+        return type.startsWith("text/html") || type.contains("xhtml") || type.isEmpty();
+    }
+
+    /** The fetched page's text; {@code parsed} is the page already parsed, when it is. */
+    private Extracted extract(Fetched fetched, String title, Document parsed) {
+        URI current = fetched.uri();
+        Connection.Response response = fetched.response();
         String type = response.contentType() == null ? "" : response.contentType().toLowerCase(Locale.ROOT);
         String text;
         String pageTitle;
@@ -168,8 +312,8 @@ public class SourceIntake {
             if (type.startsWith("text/plain")) {
                 text = response.body();
                 pageTitle = current.getHost();
-            } else if (type.startsWith("text/html") || type.contains("xhtml") || type.isEmpty()) {
-                Document doc = response.parse();
+            } else if (isHtml(response)) {
+                Document doc = parsed != null ? parsed : response.parse();
                 pageTitle = doc.title();
                 text = mainText(doc);
             } else {

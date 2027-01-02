@@ -120,4 +120,61 @@ class SourceIntakeTest {
         while (full.next("INSTAGRAM") != null) given++;
         assertThat(given).isEqualTo(SmartSchedule.DAYS);
     }
+
+    @Test
+    void aSiteIsReadWithItsAboutPricingAndReviewsPagesOnly() throws Exception {
+        String about = serve("/about-us", 200, "text/html", "<main><p>Family firm since 1998.</p></main>", null);
+        String base = about.substring(0, about.length() - "/about-us".length());
+        serve("/", 200, "text/html", """
+                <html><head><title>Rival Solar</title></head><body>
+                <nav><a href="/about-us">About</a> <a href="/login">Log in</a> <a href="/pricing">Prices</a>
+                <a href="/testimonials">What people say</a> <a href="https://other.example/reviews">Elsewhere</a></nav>
+                <main><p>Panels fitted in a day.</p></main></body></html>""", null);
+        serve("/pricing", 200, "text/html", "<main><p>From 4,000 a home.</p></main>", null);
+        serve("/testimonials", 200, "text/html", "<main><p>Never again.</p></main>", null);
+        serve("/login", 200, "text/html", "<main><p>Secret area.</p></main>", null);
+
+        Extracted site = new SourceIntake(null, true).fromSite(base + "/", "Rival", 3, 15_000);
+
+        assertThat(site.title()).isEqualTo("Rival");
+        assertThat(site.text()).contains("Panels fitted in a day.").contains("--- /about-us ---\nFamily firm since 1998.")
+                .contains("--- /pricing ---\nFrom 4,000 a home.")
+                .doesNotContain("Never again.").doesNotContain("Secret area.");
+        // Every page passes the same public-address check.
+        assertThatThrownBy(() -> new SourceIntake(null, false).fromSite(base + "/", null, 3, 15_000))
+                .isInstanceOf(ApiException.class).hasMessageContaining("private network");
+    }
+
+    @Test
+    void aSiteBehindABotCheckIsReportedAsBlockedNotAsABrokenLink() throws Exception {
+        String url = serve("/guarded", 403, "text/html", "<html><head><title>Just a moment...</title></head><body>"
+                + "Enable JavaScript and cookies to continue</body></html>", null);
+        assertThatThrownBy(() -> new SourceIntake(null, true).fromSite(url, null, 3, 15_000))
+                .isInstanceOf(ApiException.class).hasMessageContaining("blocks automated reading");
+        String missing = serve("/gone", 404, "text/html", "<p>Not found</p>", null);
+        assertThatThrownBy(() -> new SourceIntake(null, true).fromLink(missing, null))
+                .isInstanceOf(ApiException.class).hasMessageContaining("answered 404");
+    }
+
+    @Test
+    void theOfferPagesIncludeTheServicesAndTheFooterTermsPrivacyAndLegalPages() throws Exception {
+        String home = serve("/home", 200, "text/html", """
+                <html><head><title>Tax Advocates</title></head><body>
+                <nav><a href="/services">Services</a> <a href="/blog">Blog</a></nav>
+                <main><p>We protest your property tax.</p></main>
+                <footer><a href="/terms-of-service">Terms of Service</a> <a href="/privacy-policy">Privacy Policy</a>
+                <a href="/legal-notice">Legal Notice</a></footer></body></html>""", null);
+        serve("/services", 200, "text/html", "<main><p>Residential protests.</p></main>", null);
+        serve("/terms-of-service", 200, "text/html", "<main><p>No savings, no fee.</p></main>", null);
+        serve("/privacy-policy", 200, "text/html", "<main><p>We keep your data private.</p></main>", null);
+        serve("/legal-notice", 404, "text/html", "<p>Missing</p>", null);
+        serve("/blog", 200, "text/html", "<main><p>Blog post.</p></main>", null);
+
+        Extracted site = new SourceIntake(null, true).fromSite(home, "TATP", 10, 60_000, SourceIntake.OFFER_PAGES);
+
+        assertThat(site.text()).contains("We protest your property tax.").contains("--- /services ---\nResidential protests.")
+                .contains("--- /terms-of-service ---\nNo savings, no fee.").contains("--- /privacy-policy ---\nWe keep your data private.")
+                .doesNotContain("Blog post.");
+        assertThat(site.note()).isEqualTo("Read /home, /services, /terms-of-service, /privacy-policy; couldn't read /legal-notice");
+    }
 }

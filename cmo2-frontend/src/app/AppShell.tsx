@@ -2,6 +2,8 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
 import { useSession } from '../stores/session'
+import { RunWatcher } from '../features/avatarLab/RunWatcher'
+import { Toaster } from '../components/ui/Toaster'
 import type { TenantInfo } from '../lib/types'
 
 interface NavItem {
@@ -112,6 +114,8 @@ export default function AppShell() {
 
           <main className="flex-1 overflow-y-auto p-6">
             <Outlet />
+            <RunWatcher />
+            <Toaster />
           </main>
         </div>
       </div>

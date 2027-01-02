@@ -43,12 +43,32 @@ public class StubAiProvider implements AiProvider {
             text = StubAvatarWriter.master(kind.substring("AVATAR_MASTER:".length()), request.userPrompt());
         } else if (kind.startsWith("AVATAR:")) {
             text = StubAvatarWriter.section(kind.substring("AVATAR:".length()), request.userPrompt());
+        } else if (kind.startsWith("STRAT_DELIVERABLES:") && request.jsonSchema() != null) {
+            text = strategistDeliverables(kind.substring("STRAT_DELIVERABLES:".length()), request.jsonSchema(), request.userPrompt());
+        } else if (kind.startsWith("AVATAR_OS:") && request.jsonSchema() != null) {
+            text = StubAvatarOsWriter.step(kind.substring("AVATAR_OS:".length()), request.jsonSchema(), request.userPrompt());
+        } else if ("AVATAR_FIELDS".equals(kind) && request.jsonSchema() != null) {
+            text = """
+                    {"name":"Careful Chris","coreDesire":"Health","niches":["Busy professionals","New to training"],\
+                    "ageRange":"35-50 (estimate)","gender":"Mixed","location":"Near the gym","income":"$60k-$120k (estimate)",\
+                    "companyRevenue":"","nicheSize":"Tens of thousands locally (estimate)","personalityTypes":["ISTJ","ISFJ"],\
+                    "oneLiner":"A busy, careful beginner who wants to get fit without getting hurt or judged."}""";
+        } else if ("OFFER_DRAFT".equals(kind)) {
+            text = """
+                    What it is: The main service described on the website (demo)
+                    Who it's for: The people the website speaks to (demo)
+                    Price: (to confirm)
+                    What's included: (to confirm)
+                    Guarantee: (to confirm)
+                    Proof: (to confirm)""";
+        } else if (kind.startsWith("AVATAR_OS_CHAT:")) {
+            text = StubAvatarOsWriter.chat(kind.substring("AVATAR_OS_CHAT:".length()), request.userPrompt());
         } else if (request.jsonSchema() != null) {
             text = sampleJson(request.jsonSchema(), "answer").toString();
         } else if (kind.startsWith("WEBSITE:")) {
             text = websitePage(kind.substring("WEBSITE:".length()));
         } else if (kind.startsWith("STRAT:")) {
-            text = strategistDeliverable(kind.substring("STRAT:".length()));
+            text = strategistChat(kind.substring("STRAT:".length()), request.userPrompt());
         } else {
             text = switch (kind) {
                 case "EMAIL_SEQUENCE" -> emailSequence();
@@ -57,9 +77,10 @@ public class StubAiProvider implements AiProvider {
                 case "LANDING_PAGE" -> landingPage();
                 case "BLOG_POST" -> blogPost();
                 case "TRANSLATION" -> translate(request.userPrompt());
-                case "SMS_CAMPAIGN" -> smsCampaign();
+                case "SMS_CAMPAIGN" -> request.userPrompt().contains("{{capture_link}}") ? smsCampaignWithLink() : smsCampaign();
                 case "SOCIAL_MEDIA" -> socialPack();
                 case "VOICE_AGENT" -> voiceAgent();
+                case "CHATBOT_SCRIPT" -> chatAgent();
                 default -> genericAsset(kind);
             };
         }
@@ -215,6 +236,54 @@ public class StubAiProvider implements AiProvider {
     }
 
     /** Demo strategist deliverables; Market Analysis returns the TAM/SAM/SOM exit-criteria set. */
+    /** Demo chat answer that shows how much of the conversation it was given. */
+    private String strategistChat(String agentCode, String userPrompt) {
+        String message = userPrompt;
+        int at = userPrompt.lastIndexOf("The owner's new message:\n");
+        if (at >= 0) {
+            message = userPrompt.substring(at + "The owner's new message:\n".length());
+            int end = message.indexOf("\n\nAnswer it in your role");
+            if (end >= 0) message = message.substring(0, end);
+        }
+        int earlier = countOf(userPrompt, "\nOWNER: ") + (userPrompt.startsWith("OWNER: ") ? 1 : 0) + countOf(userPrompt, "\nYOU: ");
+        String quoted = message.strip().length() <= 120 ? message.strip() : message.strip().substring(0, 120) + "…";
+        return "**" + agentCode.replace('_', ' ') + " (demo)**\n\n"
+                + "You asked: \"" + quoted + "\"\n\n"
+                + (earlier == 0 ? "This is the start of our conversation." : "I have " + earlier + " earlier message"
+                + (earlier == 1 ? "" : "s") + " of our conversation in view.")
+                + "\n\n- A concrete next step for this customer\n- What to measure\n\n(Demo output — connect a real AI provider for live strategy.)";
+    }
+
+    private static int countOf(String text, String part) {
+        int n = 0;
+        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + part.length())) n++;
+        return n;
+    }
+
+    /** Demo deliverables: one section per name the schema allows, the agent's demo text in the first. */
+    @SuppressWarnings("unchecked")
+    private String strategistDeliverables(String agentCode, Map<String, Object> schema, String userPrompt) {
+        List<String> names = List.of("Deliverables");
+        try {
+            Map<String, Object> items = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) schema.get("properties"))
+                    .get("deliverables")).get("items");
+            names = (List<String>) ((Map<String, Object>) ((Map<String, Object>) items.get("properties")).get("title")).get("enum");
+        } catch (RuntimeException ignored) {
+            // Fall back to one section.
+        }
+        boolean fromChat = userPrompt.contains("\nOWNER: ") || userPrompt.contains("The conversation so far");
+        com.fasterxml.jackson.databind.node.ObjectNode root = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        root.put("summary", "Demo summary for " + agentCode.replace('_', ' ') + ": focus on the customer's best-fit audience "
+                + "and one measurable offer this month" + (fromChat ? ", as agreed in the conversation." : "."));
+        com.fasterxml.jackson.databind.node.ArrayNode items = root.putArray("deliverables");
+        for (int i = 0; i < names.size(); i++) {
+            String body = i == 0 ? strategistDeliverable(agentCode)
+                    : "- Demo " + names.get(i).toLowerCase() + " for this customer\n- Next step and owner\n- How to measure it";
+            items.addObject().put("title", names.get(i)).put("body", body);
+        }
+        return root.toString();
+    }
+
     private String strategistDeliverable(String agentCode) {
         if ("MARKET_ANALYSIS".equals(agentCode)) {
             return "# Market Analysis — Deliverables\n\n"
@@ -250,16 +319,85 @@ public class StubAiProvider implements AiProvider {
         return sb.toString();
     }
 
-    private String smsCampaign() {
-        return "# SMS Drip (5 messages)\n"
-                + "1. Hi {{first_name}}! Quick question — still interested in {{offer}}? Reply YES.\n"
-                + "2. Spots are filling up for {{offer}}. Want me to hold one? 📅\n"
-                + "3. Here's the link to grab your spot: {{link}}\n"
-                + "4. Last chance for the {{offer}} bonus — ends tonight.\n"
-                + "5. Doors closing. Reply STOP to opt out, or {{link}} to join.\n";
+    /** Demo SMS drip asking people to leave their email at the customer's lead capture link. */
+    public static String smsCampaignWithLink() {
+        return """
+                Campaign: Free guide offer
+
+                ## SMS 1
+                Send: day 0
+                Text: Hi {{first_name}}, it's the team at the studio. Get your free starter guide here: {{capture_link}} Reply STOP to opt out.
+
+                ## SMS 2
+                Send: day 3
+                Text: Hi {{first_name}}, did the guide help? Reply YES and we'll book your free intro session.
+                """;
+    }
+
+    /** Demo SMS drip, in the layout PromptRegistry asks for and the SMS panel reads. */
+    public static String smsCampaign() {
+        return """
+                Campaign: New client welcome
+
+                ## SMS 1
+                Send: day 0
+                Text: Hi {{first_name}}, it's the team at the studio. Thanks for reaching out! Want to book your free intro session? Reply YES. Reply STOP to opt out.
+
+                ## SMS 2
+                Send: day 2
+                Text: Hi {{first_name}}, still thinking about your intro session? It takes 30 minutes and there's no commitment. Reply YES and we'll find a time.
+
+                ## SMS 3
+                Send: day 5
+                Text: Quick one {{first_name}}: most people tell us the hardest part is starting. Reply with a day that suits you and we'll do the rest.
+
+                ## SMS 4
+                Send: day 9
+                Text: Last message from us for now, {{first_name}}. When you're ready, just reply to this text and we'll get you booked in.
+                """;
     }
 
     /** Demo Voice AI agent in the layout the voice agent panel reads. */
+    private String chatAgent() {
+        return """
+                Bot name: Website Assistant
+                Greeting: Hi there! I'm the team's AI assistant. What can I help you with today?
+
+                ## Role and goal
+                You answer the business's website chat and messages. Your main goal is to book people in for a free first visit.
+
+                ## Who usually writes
+                Busy people who want results but worry about time, cost and feeling out of place.
+
+                ## How to write
+                Warm, upbeat and brief: one to three sentences, one question at a time. Repeat details back to confirm them.
+
+                ## Questions to ask
+                Ask for their name, the best phone number or email, what they'd like help with, and the best time for a visit.
+
+                ## FAQ
+                ### What do you offer?
+                Friendly, personal coaching that helps people reach their goals at their own pace.
+                ### How do I get started?
+                Book a free first visit and we'll talk through what you'd like to achieve.
+                ### Is it suitable for beginners?
+                Yes. Most people who come to us are just starting out, and everything is adapted to you.
+                ### Can someone call me back?
+                Of course. Share your name and number and someone from the team will be in touch.
+                ### What should I bring to my first visit?
+                Just comfortable clothes and any questions you have.
+
+                ## Objections
+                If they say they're too busy, mention that a first visit is short and can fit around their day.
+
+                ## When to book or hand off
+                Offer a booking once you know what they want. If they ask for a person, hand the chat over.
+
+                Handoff when: The person asks to talk to someone, is unhappy, or asks about billing.
+                Stop when: The person says goodbye or that they don't need anything else.
+                """;
+    }
+
     private String voiceAgent() {
         return """
                 Agent name: Front Desk Assistant

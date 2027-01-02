@@ -29,8 +29,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -61,7 +64,11 @@ public class ApprovalService {
         this.events = events;
     }
 
-    /** Drafts in one state (default: waiting for approval), across customers or for one, oldest first. */
+    /**
+     * Drafts in one state (default: waiting for approval), across customers or for one, newest first:
+     * waiting drafts by when they were written, the others by when they were reviewed. A Spanish copy
+     * comes right after its English draft when both are in the list.
+     */
     @Transactional(readOnly = true)
     @PreAuthorize("hasAnyRole('OWNER','ADMIN')")
     public List<ApprovalItem> queue(Long companyId, String status) {
@@ -75,6 +82,7 @@ public class ApprovalService {
                     .orElseThrow(() -> ApiException.notFound("Company not found"));
             rows = assets.findByTenantIdAndCompanyIdAndStatusOrderByCreatedAtAsc(tenantId, companyId, wanted);
         }
+        rows = newestFirst(rows, wanted);
         Map<Long, String> names = companies.findAllById(rows.stream().map(Asset::getCompanyId).distinct().toList())
                 .stream()
                 .filter(c -> tenantId.equals(c.getTenantId()))
@@ -84,6 +92,41 @@ public class ApprovalService {
                                 .map(DeploymentResponse::of).orElse(null),
                         a.getType() == AssetType.EMAIL || a.getType() == AssetType.LANDING_PAGE ? emails.info(a) : null))
                 .toList();
+    }
+
+    /** Newest first by {@link #sortKey}, ties by id; then each Spanish copy moved behind its parent. */
+    static List<Asset> newestFirst(List<Asset> rows, AssetStatus status) {
+        List<Asset> sorted = new ArrayList<>(rows);
+        sorted.sort(Comparator.comparing((Asset a) -> sortKey(a, status), Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(Asset::getId, Comparator.nullsLast(Comparator.reverseOrder())));
+        return withCopiesAfterParents(sorted);
+    }
+
+    /** Waiting drafts sort by when they were written; reviewed ones by when they were reviewed. */
+    private static Instant sortKey(Asset a, AssetStatus status) {
+        if (status == AssetStatus.PENDING_APPROVAL || a.getReviewedAt() == null) return a.getCreatedAt();
+        return a.getReviewedAt();
+    }
+
+    /** Puts each copy whose parent is in the list right after that parent, keeping the order otherwise. */
+    private static List<Asset> withCopiesAfterParents(List<Asset> sorted) {
+        Set<Long> ids = sorted.stream().map(Asset::getId).collect(Collectors.toSet());
+        Map<Long, List<Asset>> copies = new LinkedHashMap<>();
+        for (Asset a : sorted) {
+            Long parent = a.getParentAssetId();
+            if (parent != null && !parent.equals(a.getId()) && ids.contains(parent)) {
+                copies.computeIfAbsent(parent, k -> new ArrayList<>()).add(a);
+            }
+        }
+        if (copies.isEmpty()) return sorted;
+        List<Asset> out = new ArrayList<>(sorted.size());
+        for (Asset a : sorted) {
+            Long parent = a.getParentAssetId();
+            if (parent != null && copies.containsKey(parent) && copies.get(parent).contains(a)) continue;
+            out.add(a);
+            out.addAll(copies.getOrDefault(a.getId(), List.of()));
+        }
+        return out;
     }
 
     /** Replaces a draft's text before it is approved; the version goes up so the edit is visible. */

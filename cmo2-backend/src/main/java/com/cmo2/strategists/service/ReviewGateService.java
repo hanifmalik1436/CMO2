@@ -17,12 +17,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Review gates RG-1 … RG-4 — the human approval checkpoints between strategist phases.
  * Approving a gate (role-restricted) flips that phase's completed sessions to APPROVED,
  * which releases their deliverables into the company workspace for Strange Loop Stage 1.
+ * A gate can be approved again whenever new deliverables of its phase are waiting.
  */
 @Service
 public class ReviewGateService {
@@ -52,8 +55,9 @@ public class ReviewGateService {
         for (int phase = 1; phase <= PHASES; phase++) {
             ensureGate(companyId, phase);
         }
+        Map<Integer, Integer> waiting = waitingByPhase(companyId);
         return gateRepo.findByCompanyIdOrderByGateCodeAsc(companyId).stream()
-                .map(GateResponse::of)
+                .map(g -> GateResponse.of(g, waiting.getOrDefault(g.getPhase(), 0)))
                 .toList();
     }
 
@@ -83,7 +87,16 @@ public class ReviewGateService {
 
         audit.record("REVIEW_GATE_APPROVED", "ReviewGate", gateCode,
                 "Company " + companyId + " — released " + released + " session(s)");
-        return GateResponse.of(gate);
+        return GateResponse.of(gate, 0);
+    }
+
+    /** Sessions with deliverables not approved yet, by phase: a gate can be approved again to release them. */
+    private Map<Integer, Integer> waitingByPhase(Long companyId) {
+        Map<Integer, Integer> out = new HashMap<>();
+        for (StrategistSession session : sessionRepo.findByCompanyIdAndStatus(companyId, SessionStatus.COMPLETED)) {
+            out.merge(agents.requireByCode(session.getAgentCode()).getPhase(), 1, Integer::sum);
+        }
+        return out;
     }
 
     private ReviewGate ensureGate(Long companyId, int phase) {

@@ -4,6 +4,7 @@ import com.cmo2.ai.AiMessages.AiRequest;
 import com.cmo2.ai.AiMessages.AiResult;
 import com.cmo2.ai.AiService;
 import com.cmo2.avatars.domain.AvatarRun;
+import com.cmo2.avatars.dto.AvatarDtos;
 import com.cmo2.avatars.repository.AvatarRunRepository;
 import com.cmo2.avatars.service.AvatarLabService;
 import com.cmo2.avatars.service.AvatarRunner;
@@ -17,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -38,7 +40,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
@@ -69,6 +76,10 @@ class AvatarLabFlowTest {
     AvatarRunRepository runs;
     @SpyBean
     AiService ai;
+    @MockBean
+    com.cmo2.studio.service.SourceIntake intake;
+    @MockBean
+    com.cmo2.shared.notify.TeamNotifier team;
 
     @AfterEach
     void clear() {
@@ -130,7 +141,7 @@ class AvatarLabFlowTest {
         JsonNode done = settled(token, run);
 
         assertThat(done.get("run").get("status").asText()).isEqualTo("READY");
-        assertThat(done.get("sections")).hasSize(4);
+        assertThat(done.get("sections")).hasSize(14);
         assertThat(done.get("run").get("live").asBoolean()).isFalse();
         assertThat(aiIsTold(token, company)).doesNotContain("CUSTOMER AVATAR");
 
@@ -141,10 +152,13 @@ class AvatarLabFlowTest {
                 && r.context().contains("CUSTOMER AVATAR")));
         assertThat(ok(call(token, HttpMethod.GET, "/api/companies/" + company + "/assets", null))).isEmpty();
 
-        ok(call(token, HttpMethod.PUT, "/api/avatar-runs/" + run + "/sections/PAINS", Map.of("text", "Edited pain")));
+        // The profile gets the final avatar, written from the 13 steps, not the steps themselves.
+        assertThat(done.get("profileText").asText()).isEqualTo(done.get("sections").get("FINAL").asText()).contains("Careful Chris");
+        ok(call(token, HttpMethod.PUT, "/api/avatar-runs/" + run + "/sections/FINAL", Map.of("text", "Edited pain: the final avatar")));
         assertThat(ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + run + "/save-to-profile", null))
                 .get("run").get("live").asBoolean()).isTrue();
-        assertThat(aiIsTold(token, company)).contains("CUSTOMER AVATAR").contains("Edited pain").contains("A day in the life");
+        assertThat(aiIsTold(token, company)).contains("CUSTOMER AVATAR").contains("Edited pain: the final avatar")
+                .doesNotContain("Relevant phrases");
 
         // The profile form doesn't send the avatar, and must not clear it.
         ok(call(token, HttpMethod.PUT, "/api/companies/" + company + "/profile",
@@ -208,7 +222,7 @@ class AvatarLabFlowTest {
         ok(call(token, HttpMethod.PUT, "/api/avatar-runs/" + run + "/sections/AVATAR", Map.of("text", "My own avatar")));
         ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + run + "/continue", null));
         JsonNode done = settled(token, run);
-        assertThat(done.get("sections")).hasSize(4);
+        assertThat(done.get("sections")).hasSize(14);
         assertThat(done.get("sections").get("AVATAR").asText()).isEqualTo("My own avatar");
         call(token, HttpMethod.POST, "/api/avatar-runs/" + run + "/continue", null).andExpect(status().isConflict());
 
@@ -263,9 +277,11 @@ class AvatarLabFlowTest {
         call(ownerB, HttpMethod.PUT, c + "/profile/avatar", Map.of("content", "x")).andExpect(status().isNotFound());
         call(ownerB, HttpMethod.GET, r, null).andExpect(status().isNotFound());
         call(ownerB, HttpMethod.PUT, r + "/sections/AVATAR", Map.of("text", "x")).andExpect(status().isNotFound());
-        for (String action : List.of("/rerun?from=AVATAR", "/continue", "/sample-post", "/save-to-profile")) {
+        for (String action : List.of("/rerun?from=AVATAR", "/continue", "/sample-post", "/save-to-profile", "/save",
+                "/primary", "/rewrite-final", "/to-notion")) {
             call(ownerB, HttpMethod.POST, r + action, null).andExpect(status().isNotFound());
         }
+        call(ownerB, HttpMethod.DELETE, r + "/save", null).andExpect(status().isNotFound());
         call(ownerB, HttpMethod.DELETE, r, null).andExpect(status().isNotFound());
     }
 
@@ -279,8 +295,13 @@ class AvatarLabFlowTest {
         as("STRATEGIST");
         assertThat(lab.samplePost(run).samplePost()).isNotBlank();
         assertThatThrownBy(() -> lab.saveToProfile(run)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> lab.save(run, false)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> lab.makePrimary(run)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> lab.unsave(run)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> lab.toNotion(run)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> lab.delete(run)).isInstanceOf(AccessDeniedException.class);
         as("ANALYST");
+        assertThatThrownBy(() -> lab.rewriteFinal(run)).isInstanceOf(AccessDeniedException.class);
         assertThat(lab.get(run)).isNotNull();
         assertThatThrownBy(() -> lab.samplePost(run)).isInstanceOf(AccessDeniedException.class);
         as("VIEWER");
@@ -312,7 +333,7 @@ class AvatarLabFlowTest {
         JsonNode done = settled(token, master);
         assertThat(done.get("run").get("status").asText()).isEqualTo("READY");
         assertThat(done.get("run").get("sourceCount").asInt()).isEqualTo(2);
-        assertThat(done.get("sections")).hasSize(4);
+        assertThat(done.get("sections")).hasSize(14);
         assertThat(done.get("reviews").isNull()).isTrue();
         assertThat(done.get("sources").findValuesAsText("title")).containsExactly("Own reviews", "Competitor A");
         assertThat(done.get("sections").get("PAINS").asText()).contains("2 of 2 sources");
@@ -322,12 +343,16 @@ class AvatarLabFlowTest {
         verify(ai, atLeastOnce()).generate(asked.capture());
         AiRequest pains = asked.getAllValues().stream().filter(r -> "AVATAR_MASTER:PAINS".equals(r.kind())).findFirst().orElseThrow();
         assertThat(pains.userPrompt()).contains("DATA: Source 1 \"Own reviews\"").contains("DATA: Source 2 \"Competitor A\"")
-                .contains("Rival pain").contains("DATA: master market thinking (already written)");
-        assertThat(asked.getAllValues()).noneMatch(r -> r.kind().startsWith("AVATAR:"));
+                .contains("Rival pain").contains("DATA: master what the market is thinking (already written)");
+        // Every research step is merged; the final avatar is then written from the merged steps.
+        assertThat(asked.getAllValues()).noneMatch(r -> r.kind().startsWith("AVATAR:") && !"AVATAR:FINAL".equals(r.kind()));
+        AiRequest last = asked.getAllValues().stream().filter(r -> "AVATAR:FINAL".equals(r.kind())).findFirst().orElseThrow();
+        assertThat(last.userPrompt()).doesNotContain("DATA: reviews and comments").contains("DATA: Pains and desires (already written)")
+                .contains("DATA: Relevant phrases (already written)");
 
         assertThat(ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + master + "/save-to-profile", null))
                 .get("run").get("live").asBoolean()).isTrue();
-        assertThat(aiIsTold(token, company)).contains("CUSTOMER AVATAR").contains("2 of 2 sources");
+        assertThat(aiIsTold(token, company)).contains("CUSTOMER AVATAR").contains("Careful Chris");
         JsonNode list = ok(call(token, HttpMethod.GET, "/api/companies/" + company + "/avatar-runs", null));
         assertThat(list.get(0).get("sourceCount").asInt()).isEqualTo(2);
         assertThat(list.get(1).get("sourceCount").asInt()).isZero();
@@ -408,5 +433,188 @@ class AvatarLabFlowTest {
     private static void as(String role) {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 role, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
+
+    @Test
+    void anAttemptStartsFromCompetitorsWithTheirPagesAndWritesMarketLanguageOutsideTheProfile() throws Exception {
+        when(intake.fromSite(startsWith("https://rival."), any(), anyInt(), anyInt())).thenAnswer(inv -> new com.cmo2.studio.service.SourceIntake.Extracted(
+                "Rival Solar", "LINK", "Rival Solar: cheapest panels in the county, installs in 6 weeks.", inv.getArgument(0), null, null));
+        when(intake.fromSite(startsWith("https://down."), any(), anyInt(), anyInt())).thenThrow(ApiException.badRequest("That page answered 503"));
+        String token = register();
+        long company = customer(token);
+        String path = "/api/companies/" + company + "/avatar-runs";
+
+        // At most 5 competitors; each needs reviews or a page; 200 characters of reviews in all.
+        List<Map<String, Object>> six = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) six.add(Map.of("name", "C" + i, "reviews", REVIEWS));
+        call(token, HttpMethod.POST, path, Map.of("title", "x", "competitors", six)).andExpect(status().isBadRequest());
+        call(token, HttpMethod.POST, path, Map.of("title", "x", "competitors", List.of(
+                Map.of("name", "Empty"), Map.of("name", "B", "reviews", REVIEWS)))).andExpect(status().isBadRequest());
+        call(token, HttpMethod.POST, path, Map.of("title", "x", "competitors", List.of(Map.of("name", "A", "reviews", "Too short"))))
+                .andExpect(status().isBadRequest());
+        call(token, HttpMethod.POST, path, Map.of("title", "x", "competitors", List.of(
+                Map.of("name", "A", "reviews", REVIEWS, "link", "ftp://nope")))).andExpect(status().isBadRequest());
+
+        long run = ok(call(token, HttpMethod.POST, path, Map.of("title", "From rivals", "competitors", List.of(
+                Map.of("name", "Rival Solar", "link", "https://rival.example", "reviews", REVIEWS),
+                Map.of("name", "Sunny Co", "reviews", "Nobody turned up on the day they promised.\n\n".repeat(3)),
+                Map.of("name", "Down Ltd", "link", "https://down.example")))))
+                .get("run").get("id").asLong();
+        JsonNode done = settled(token, run);
+        assertThat(done.get("run").get("status").asText()).isEqualTo("READY");
+        assertThat(done.get("sections")).hasSize(14);
+        assertThat(done.get("sections").get("QUESTIONS").asText()).contains("While choosing");
+        assertThat(done.get("sections").get("FINAL").asText()).contains("Careful Chris");
+        assertThat(done.get("competitors").findValuesAsText("name")).containsExactly("Rival Solar", "Sunny Co", "Down Ltd");
+        assertThat(done.get("competitors").get(0).get("pageRead").asBoolean()).isTrue();
+        assertThat(done.get("competitors").get(2).get("pageRead").asBoolean()).isFalse();
+        assertThat(done.get("competitors").get(2).get("note").asText()).contains("503");
+        assertThat(done.get("reviews").asText()).contains("Reviews of Rival Solar:").contains("Reviews of Sunny Co:");
+
+        verify(ai, atLeastOnce()).generate(argThat(r -> r != null && "AVATAR:AVATAR".equals(r.kind())
+                && r.userPrompt().contains("Reviews of Sunny Co:")
+                && r.userPrompt().contains("DATA: competitor page: Rival Solar (https://rival.example)\nRival Solar: cheapest panels")));
+        // Each market tool reads every step before it; the final avatar reads all thirteen.
+        verify(ai, atLeastOnce()).generate(argThat(r -> r != null && "AVATAR:NEEDS".equals(r.kind())
+                && r.userPrompt().contains("DATA: Common colloquialisms (already written)")
+                && r.userPrompt().contains("DATA: Preferred method 2 (already written)") && !r.userPrompt().contains("competitor page")));
+        verify(ai, atLeastOnce()).generate(argThat(r -> r != null && "AVATAR:FINAL".equals(r.kind())
+                && r.userPrompt().contains("DATA: Relevant phrases (already written)")
+                && r.userPrompt().contains("DATA: Customer avatar (already written)")));
+
+        // Only the final avatar goes to the profile, so the identity block doesn't carry all thirteen steps.
+        assertThat(done.get("profileText").asText()).isEqualTo(done.get("sections").get("FINAL").asText());
+        ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + run + "/save-to-profile", null));
+        assertThat(aiIsTold(token, company)).contains("Careful Chris").doesNotContain("Relevant phrases");
+        assertThat(ok(call(token, HttpMethod.GET, "/api/avatar-runs/" + run, null)).get("run").get("live").asBoolean()).isTrue();
+
+        // Running again from market language keeps the competitors.
+        JsonNode again = ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + run + "/rerun?from=METHOD", null));
+        JsonNode second = settled(token, again.get("run").get("id").asLong());
+        assertThat(second.get("competitors")).hasSize(3);
+    }
+
+    @Test
+    void severalAvatarsCanBeSavedAndOnlyThePrimaryOneIsInTheProfile() throws Exception {
+        String token = register();
+        long company = customer(token);
+        long a = ready(token, company, "Homeowners");
+        long b = ready(token, company, "Landlords");
+        String path = "/api/companies/" + company + "/avatar-runs";
+
+        // Fields are read from the final avatar, and the attempt carries the avatar's name.
+        JsonNode first = ok(call(token, HttpMethod.GET, "/api/avatar-runs/" + a, null));
+        assertThat(first.get("fields").get("name").asText()).isEqualTo("Careful Chris");
+        assertThat(first.get("fields").get("personalityTypes").get(0).asText()).isEqualTo("ISTJ");
+        assertThat(first.get("run").get("name").asText()).isEqualTo("Careful Chris");
+        verify(team, atLeastOnce()).notify(any(), argThat(t -> t != null && t.contains("\"Homeowners\"") && t.contains("is ready")));
+
+        // The first one saved becomes primary; the next stays saved only.
+        JsonNode savedA = ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + a + "/save", null));
+        assertThat(savedA.get("run").get("primary").asBoolean()).isTrue();
+        assertThat(savedA.get("run").get("live").asBoolean()).isTrue();
+        ok(call(token, HttpMethod.PUT, "/api/avatar-runs/" + b + "/sections/FINAL", Map.of("text", "### Who\n- Landlord Lucy owns three flats")));
+        JsonNode savedB = ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + b + "/save", null));
+        assertThat(savedB.get("run").get("saved").asBoolean()).isTrue();
+        assertThat(savedB.get("run").get("primary").asBoolean()).isFalse();
+        assertThat(aiIsTold(token, company)).contains("Careful Chris").doesNotContain("Landlord Lucy");
+
+        // Making the second primary puts it in the profile; the first stays saved.
+        ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + b + "/primary", null));
+        assertThat(aiIsTold(token, company)).contains("Landlord Lucy");
+        JsonNode list = ok(call(token, HttpMethod.GET, path, null));
+        assertThat(list.findValues("primary").stream().filter(JsonNode::asBoolean).count()).isEqualTo(1);
+        assertThat(list.get(0).get("id").asLong()).isEqualTo(b);
+        assertThat(list.get(1).get("saved").asBoolean()).isTrue();
+
+        // The primary can't be taken off the saved list; another can.
+        call(token, HttpMethod.DELETE, "/api/avatar-runs/" + b + "/save", null).andExpect(status().isBadRequest());
+        assertThat(ok(call(token, HttpMethod.DELETE, "/api/avatar-runs/" + a + "/save", null)).get("run").get("saved").asBoolean()).isFalse();
+
+        // Sending to Notion needs Notion connected.
+        String error = call(token, HttpMethod.POST, "/api/avatar-runs/" + b + "/to-notion", null)
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(error).contains("Connect Notion");
+    }
+
+    @Test
+    void anAvatarSavedBeforeThereWereSeveralBecomesThePrimaryOne() throws Exception {
+        String token = register();
+        long company = customer(token);
+        long run = ready(token, company, "Older");
+        String text = ok(call(token, HttpMethod.GET, "/api/avatar-runs/" + run, null)).get("profileText").asText();
+        ok(call(token, HttpMethod.PUT, "/api/companies/" + company + "/profile/avatar", Map.of("content", text)));
+
+        JsonNode list = ok(call(token, HttpMethod.GET, "/api/companies/" + company + "/avatar-runs", null));
+        assertThat(list.get(0).get("saved").asBoolean()).isTrue();
+        assertThat(list.get(0).get("primary").asBoolean()).isTrue();
+    }
+
+    @Test
+    void editingAStepMarksTheFinalAvatarOlderUntilItIsRewritten() throws Exception {
+        String token = register();
+        long company = customer(token);
+        long run = ready(token, company, "Homeowners");
+        ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + run + "/save", null));
+
+        JsonNode edited = ok(call(token, HttpMethod.PUT, "/api/avatar-runs/" + run + "/sections/PAINS",
+                Map.of("text", "- Afraid of hidden fees")));
+        assertThat(edited.get("run").get("finalStale").asBoolean()).isTrue();
+
+        JsonNode started = ok(call(token, HttpMethod.POST, "/api/avatar-runs/" + run + "/rewrite-final", null));
+        assertThat(started.get("run").get("status").asText()).isEqualTo("RUNNING");
+        assertThat(started.get("sections").has("FINAL")).isFalse();
+        JsonNode done = settled(token, run);
+        assertThat(done.get("run").get("status").asText()).isEqualTo("READY");
+        assertThat(done.get("run").get("finalStale").asBoolean()).isFalse();
+        assertThat(done.get("sections")).hasSize(14);
+        assertThat(done.get("sections").get("PAINS").asText()).isEqualTo("- Afraid of hidden fees");
+        assertThat(done.get("fields").get("name").asText()).isEqualTo("Careful Chris");
+        verify(ai, atLeastOnce()).generate(argThat(r -> r != null && "AVATAR:FINAL".equals(r.kind())
+                && r.userPrompt().contains("Afraid of hidden fees")));
+        // Still the primary; the profile is updated when the owner says so.
+        assertThat(done.get("run").get("primary").asBoolean()).isTrue();
+    }
+
+    @Test
+    void anAttemptStillFinishesWhenTheFieldsCantBeRead() throws Exception {
+        doThrow(ApiException.badRequest("no fields")).when(ai).generateJson(
+                argThat(r -> r != null && "AVATAR_FIELDS".equals(r.kind())), any(), eq(AvatarDtos.AvatarFields.class));
+        String token = register();
+        JsonNode done = settled(token, start(token, customer(token)));
+        assertThat(done.get("run").get("status").asText()).isEqualTo("READY");
+        assertThat(done.path("fields").isNull()).isTrue();
+    }
+
+    @Test
+    void reviewsAreReadFromAReviewsPageButNotFromGoogle() throws Exception {
+        when(intake.fromLink(startsWith("https://www.trustpilot."), any())).thenAnswer(inv -> new com.cmo2.studio.service.SourceIntake.Extracted(
+                "Rival", "LINK", "Five stars, they finally explained the warranty properly.\n".repeat(6), inv.getArgument(0), null, null));
+        when(intake.fromLink(startsWith("https://www.yelp."), any())).thenAnswer(inv -> new com.cmo2.studio.service.SourceIntake.Extracted(
+                "Rival", "LINK", "Ok.", inv.getArgument(0), null, null));
+        String token = register();
+        long company = customer(token);
+        String path = "/api/companies/" + company + "/avatar-runs";
+
+        call(token, HttpMethod.POST, path, Map.of("title", "x", "competitors", List.of(
+                Map.of("name", "Rival", "reviewsLink", "https://www.google.com/maps/place/Rival")))).andExpect(status().isBadRequest());
+
+        long run = ok(call(token, HttpMethod.POST, path, Map.of("title", "From a reviews page", "competitors", List.of(
+                Map.of("name", "Rival", "reviewsLink", "https://www.trustpilot.com/review/rival.example")))))
+                .get("run").get("id").asLong();
+        JsonNode done = settled(token, run);
+        assertThat(done.get("run").get("status").asText()).isEqualTo("READY");
+        assertThat(done.get("competitors").get(0).get("linkedReviewChars").asInt()).isGreaterThan(200);
+        assertThat(done.get("reviews").asText()).startsWith("Reviews of Rival (from https://www.trustpilot.com/review/rival.example):");
+        verify(ai, atLeastOnce()).generate(argThat(r -> r != null && "AVATAR:AVATAR".equals(r.kind())
+                && r.userPrompt().contains("explained the warranty properly")));
+
+        // Too little read from the reviews page: the attempt stops and says so.
+        long thin = ok(call(token, HttpMethod.POST, path, Map.of("title", "Thin", "competitors", List.of(
+                Map.of("name", "Rival", "reviewsLink", "https://www.yelp.com/biz/rival")))))
+                .get("run").get("id").asLong();
+        JsonNode failed = settled(token, thin);
+        assertThat(failed.get("run").get("status").asText()).isEqualTo("FAILED");
+        assertThat(failed.get("note").asText()).contains("Not enough reviews");
     }
 }
